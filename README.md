@@ -37,14 +37,14 @@ Most screenshot tools stop at "capture and draw an arrow". Blink goes one step f
 
 | | |
 |---|---|
-| **Capture** | Region, window (hover and click), inner pane (Ctrl + click, for example a browser's page), screen under the mouse, all screens, active window, and **scrolling capture** of a whole page. One overlay over all monitors, with a magnifier and a mode bar. Optionally with the mouse pointer, as a separate object in the editor. |
-| **Annotate** | Arrows (five head styles), lines, rectangles, ellipses, shapes (star, hexagon, flowchart shapes), freehand, highlighter, text (bold, italic, underline, strikethrough, background), speech bubbles, **numbered steps**, 54 **emoji stamps**, crop. Colour picker with eyedropper. Every tool has a one-key shortcut and remembers its last settings. |
+| **Capture** | Region, window (hover and click), inner pane (Ctrl + click, for example a browser's page), screen under the mouse, all screens, active window, and **scrolling capture** of a whole page. One overlay over all monitors, with a magnifier and a mode bar. Optionally keep the selection on the screen to adjust it before capturing, and repeat the last capture with one hotkey. Optionally with the mouse pointer, as a separate object in the editor. |
+| **Annotate** | Arrows (five head styles), lines, rectangles, ellipses, shapes (star, hexagon, flowchart shapes), freehand, highlighter, text (bold, italic, underline, strikethrough, background), speech bubbles, **numbered steps**, 54 **emoji stamps**, crop, and **cut out** a strip to join the parts on either side. Colour picker with eyedropper. Every tool has a one-key shortcut and remembers its last settings. |
 | **Redact** | Blur, pixelate or black box. Click a word, key or e-mail address to hide it, or drag over anything. **Find private info** suggests what to hide (e-mail addresses, phone numbers, IBANs, card numbers, IP addresses, keys and tokens, passwords, BSN), you confirm. |
 | **Record** | A video of a region, window or screen, as **MP4 or GIF**: a 3-2-1 countdown, a small bar with time, pause, stop and discard. The mouse pointer, a highlight around it, rings where you click and (if you want) the shortcuts you press are added when you save, so you can switch them off afterwards. Trim the start and end in the clip window, with a size estimate before you save. Uses the video encoder in Windows, so the download hardly grew. |
 | **Text (OCR)** | **Copy text from the screen**: a text mode in the capture overlay that copies the line you point at, a paragraph (Ctrl + click) or all text in a region. Text that forms a **table** is copied as a table (HTML and tab-separated), so Excel, Word, Outlook and Teams paste real rows and columns; the borders of a table decide its rows and columns, and a click on the border copies the whole table. In the editor: select text like in a document, copy it, or hide it. Offline, with the OCR engine of Windows. **QR codes**: point at one in the overlay to copy what it says, or Ctrl + click to open its link. |
 | **Present** | Backgrounds (gradients, mesh, waves, solid, transparent, your own), canvas ratios and exact sizes for social media and slides, device mockups that pick the device fitting your screenshot. |
 | **Output** | Copy, Save to a fixed folder, Save as (PNG, JPEG, WebP). File names with variables (`{date}`, `{time}`, `{app}`, `{n}`, ...) and folders per month or per app. After a capture: open the editor, copy, save, **pin to the screen**, or ask with a small menu at the mouse. Notification with Edit, Save, Save as and Pin. A **pinned screenshot** appears at once and stays above other windows in a small frameless window with Copy, Save as, Edit, opacity and zoom. **History** in the tray menu: your latest screenshots, to copy or edit again. |
-| **Everything else** | Configurable hotkeys with an Override for keys other apps have taken, start with Windows, automatic updates with checksum verification, English, Dutch, German, French, Spanish and Portuguese, dark and light theme. |
+| **Everything else** | Configurable hotkeys with an Override for keys other apps have taken, start with Windows, automatic updates with checksum verification, English, Dutch, German, French, Spanish, Portuguese and Turkish, dark and light theme. |
 
 <p align="center">
   <img src="site/img/shot-mockup-warm.png" width="420" alt="An annotated screenshot in a monitor mockup on a warm gradient">
@@ -78,10 +78,11 @@ Blink checks for updates once a day. Installing an update is one click; the down
 | Copy text from the screen | `Ctrl + Alt + Print Screen` |
 | Record the screen (again to stop) | `Ctrl + Alt + Shift + Print Screen` |
 | Capture menu | `Ctrl + Print Screen` |
+| Repeat last capture | none: choose one in Settings > Hotkeys |
 
 **In the capture overlay:** drag = region · click = window · hold Ctrl = inner pane · `F` this screen · `A` all screens · `S` scrolling · `T` copy text (click = line, Ctrl + click = paragraph, drag = region) · `R` record (drag = region, click = window, `F` = screen) · Space = next mode · arrow keys = move the mouse 1 px · `Esc` or right-click = cancel.
 
-**In the editor:** `V` select, `X` select text (OCR), `R` rectangle, `E` ellipse, `S` shapes, `L` line, `A` arrow, `P` freehand, `H` highlighter, `T` text, `O` speech bubble, `N` step, `M` emoji, `B` blur, `C` crop · hold `Ctrl` to select with any tool · `Shift` = straight/square · `Ctrl+Z / Ctrl+Y` · `Ctrl+C` copy, `Ctrl+S` save, `Ctrl+Shift+S` save as, `Ctrl+P` pin to the screen · `F1` or `?` lists every shortcut.
+**In the editor:** `V` select, `X` select text (OCR), `R` rectangle, `E` ellipse, `S` shapes, `L` line, `A` arrow, `P` freehand, `H` highlighter, `T` text, `O` speech bubble, `N` step, `M` emoji, `B` blur, `C` crop, `U` cut out · hold `Ctrl` to select with any tool · `Shift` = straight/square · `Ctrl+Z / Ctrl+Y` · `Ctrl+C` copy, `Ctrl+S` save, `Ctrl+Shift+S` save as, `Ctrl+P` pin to the screen · `F1` or `?` lists every shortcut.
 
 ## Limitations
 

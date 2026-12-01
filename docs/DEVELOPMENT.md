@@ -94,6 +94,7 @@ The repository is public, so the check needs no token or account. GitHub allows 
 | `src/render.rs` | drawing annotations, blur/pixelate (tested) |
 | `src/frame.rs` | backgrounds, device mockups, shadow, composing the frame (tested) |
 | `src/editor/` | editor UI (egui), background/mockup side panel, remembered settings |
+| `src/cutout.rs` | the editor's *Cut out*: removing a strip of the image, and moving the annotations and the crop with it (tested) |
 | `src/platform/win/kbhook.rs` | overriding hotkeys another app already has |
 | `src/rec/` | screen recording, portable and tested: the event log (`events`), which keys are shown (`keys`), drawing the pointer, clicks and keys (`compose`), trimming and export (`export`), the GIF encoder (`gif`), the recording bar and countdown (`bar`), working folders (`store`) |
 | `src/platform/win/rec/` | screen recording on Windows: the recorder process and its windows (`recorder`), DXGI and GDI capture (`dxgi`), Media Foundation (`mf`), mouse and keyboard hooks (`hooks`), files on the clipboard |
@@ -103,7 +104,7 @@ The repository is public, so the check needs no token or account. GitHub allows 
 | `src/theme.rs` | all colours of the app (contrast is tested) |
 | `src/settings_ui.rs` | settings window |
 | `src/welcome_ui.rs` | welcome window on first start |
-| `src/i18n.rs`, `src/i18n_*.rs` | translations: English is the key, plus tables for Dutch, German, French, Spanish and Portuguese (tests check every text is translated in every table) |
+| `src/i18n.rs`, `src/i18n_*.rs` | translations: English is the key, plus tables for Dutch, German, French, Spanish, Portuguese and Turkish (tests check every text is translated in every table) |
 | `src/emoji.rs`, `assets/emoji/` | emoji stamps (Twemoji, CC-BY 4.0), rendered with resvg |
 | `src/update.rs`, `src/update_ui.rs`, `src/changelog.rs` | updates via GitHub Releases, What's new |
 | `src/platform/win/http.rs` | HTTPS via WinHTTP (system proxy and certificates) |

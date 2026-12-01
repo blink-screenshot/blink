@@ -285,7 +285,9 @@ pub fn strike_metrics(size: f32) -> (f32, f32) {
 }
 
 pub struct Renderer {
-    base: Pixmap,
+    /// The screenshot the annotations are drawn on: `original`, or that with strips cut out.
+    base: Arc<Pixmap>,
+    original: Arc<Pixmap>,
     pub fonts: Arc<Fonts>,
 }
 
@@ -316,7 +318,19 @@ impl Renderer {
             Some(size) => Pixmap::from_vec(premultiply(img.into_raw()), size).expect("pixmap"),
             None => Pixmap::new(1, 1).expect("pixmap"),
         };
-        Self { base, fonts }
+        let base = Arc::new(base);
+        Self { original: base.clone(), base, fonts }
+    }
+
+    /// Draws on `cut` (the screenshot with strips cut out), or on the original for `None`.
+    /// Returns whether that is another image than before.
+    pub fn use_base(&mut self, cut: Option<&Arc<Pixmap>>) -> bool {
+        let next = cut.unwrap_or(&self.original);
+        if Arc::ptr_eq(next, &self.base) {
+            return false;
+        }
+        self.base = next.clone();
+        true
     }
 
     pub fn width(&self) -> u32 {
@@ -333,7 +347,7 @@ impl Renderer {
     /// Renders all annotations (except `skip`) onto a copy of the base image.
     /// Result is premultiplied RGBA.
     pub fn render(&self, anns: &[Annotation], skip: Option<u64>) -> Pixmap {
-        let mut pm = self.base.clone();
+        let mut pm = (*self.base).clone();
         for a in anns {
             if Some(a.id) != skip {
                 self.draw(&mut pm, a);

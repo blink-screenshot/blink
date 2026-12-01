@@ -9,6 +9,11 @@
 //! drags the bar anywhere on the screen, to leave the default spot free for a capture. Holding Ctrl (or
 //! being in scrolling mode) snaps to inner panes such as a browser's page area.
 //!
+//! With *Adjust the selection before capturing* on (or Shift held while letting go), a dragged
+//! region or clicked window stays on the screen: drag its edges or corners to resize it, drag
+//! inside it to move it, the arrow keys move it a pixel (with Shift: resize it), and a click
+//! inside it or Enter captures. L takes the area of the last screenshot at once.
+//!
 //! In recording mode (R) the selection is what gets recorded: a region, a window or a screen,
 //! always on one monitor (a drag is cut off at the edge of the monitor it started on).
 //!
@@ -37,13 +42,15 @@ use windows_sys::Win32::Graphics::Gdi::{
     HGDIOBJ, NULL_BRUSH, PAINTSTRUCT, PS_SOLID, SRCCOPY,
 };
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
-use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, ReleaseCapture, SetCapture, SetFocus, VK_CONTROL};
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
+    GetKeyState, ReleaseCapture, SetCapture, SetFocus, VK_CONTROL, VK_SHIFT,
+};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetCursorPos, GetMessageW, LoadCursorW,
     PostMessageW, RegisterClassExW, SetCursor, SetCursorPos, SetForegroundWindow, ShowWindow, TranslateMessage,
-    HTCLIENT, IDC_ARROW, IDC_CROSS, IDC_HAND, IDC_SIZEALL, IDC_WAIT, MSG, SW_SHOW, WM_APP, WM_DPICHANGED,
-    WM_ERASEBKGND, WM_KEYDOWN, WM_KEYUP, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_PAINT, WM_RBUTTONUP,
-    WM_SETCURSOR, WNDCLASSEXW, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
+    HTCLIENT, IDC_ARROW, IDC_CROSS, IDC_HAND, IDC_SIZEALL, IDC_SIZENESW, IDC_SIZENS, IDC_SIZENWSE, IDC_SIZEWE,
+    IDC_WAIT, MSG, SW_SHOW, WM_APP, WM_DPICHANGED, WM_ERASEBKGND, WM_KEYDOWN, WM_KEYUP, WM_LBUTTONDOWN, WM_LBUTTONUP,
+    WM_MOUSEMOVE, WM_PAINT, WM_RBUTTONUP, WM_SETCURSOR, WNDCLASSEXW, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
 };
 
 #[derive(Clone, Debug)]
@@ -58,6 +65,33 @@ pub struct Outcome {
     pub qr: Option<(String, bool)>,
     /// Recording mode: record this area (always on one monitor) instead of taking a picture.
     pub record: bool,
+}
+
+/// How the overlay behaves (from the settings).
+pub struct Options {
+    pub magnifier: bool,
+    /// Keep a selection on the screen to adjust it before capturing (see the module docs).
+    pub adjust: bool,
+    /// The area of the last screenshot (screen coordinates), for L.
+    pub last: Option<IRect>,
+}
+
+/// What the mouse holds of a selection that is kept on the screen.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Grab {
+    /// Inside it: moves it (or, without moving, captures it).
+    Move,
+    /// An edge or corner: (x side, y side), -1 = left / top, 1 = right / bottom, 0 = neither.
+    Edge(i8, i8),
+}
+
+/// Dragging a kept selection: what was grabbed, where, and the selection at that moment.
+#[derive(Clone, Copy, Debug)]
+struct Edit {
+    grab: Grab,
+    from: (i32, i32),
+    rect: IRect,
+    moved: bool,
 }
 
 /// Posted by the reading thread when the text of the screen is read.
@@ -149,6 +183,16 @@ struct State {
     tables: Vec<ocr::Bounds>,
     /// Text mode, pointing at the border of a table: which one (a click copies all of it).
     table_hover: Option<usize>,
+    /// Keep a selection on the screen to adjust it (the setting).
+    adjust: bool,
+    /// A selection was kept on the screen this time: the next one is kept too.
+    keeping: bool,
+    /// The selection kept on the screen (client coordinates).
+    pinned: Option<IRect>,
+    /// Dragging the kept selection.
+    edit: Option<Edit>,
+    /// The area of the last screenshot (client coordinates), for L.
+    last: Option<IRect>,
 }
 
 thread_local! {
@@ -184,7 +228,7 @@ impl Marks {
 
 /// Shows the overlay and runs a modal loop until the user selects or cancels. It starts in
 /// `mode` (region / window, scrolling or text).
-pub fn select(shot: &Shot, windows: Vec<WinInfo>, mode: Mode, magnifier: bool) -> Option<Outcome> {
+pub fn select(shot: &Shot, windows: Vec<WinInfo>, mode: Mode, opts: &Options) -> Option<Outcome> {
     unsafe {
         let hinst = GetModuleHandleW(std::ptr::null());
         let class = wide(CLASS);
@@ -249,7 +293,7 @@ pub fn select(shot: &Shot, windows: Vec<WinInfo>, mode: Mode, magnifier: bool) -
             bar_hover: None,
             bar_pos: None,
             bar_grab: None,
-            magnifier,
+            magnifier: opts.magnifier,
             press: None,
             dragging: false,
             cur: (pt.x - r.x, pt.y - r.y),
@@ -267,6 +311,11 @@ pub fn select(shot: &Shot, windows: Vec<WinInfo>, mode: Mode, magnifier: bool) -
             qr_hover: None,
             tables: Vec::new(),
             table_hover: None,
+            adjust: opts.adjust,
+            keeping: false,
+            pinned: None,
+            edit: None,
+            last: opts.last.map(|l| IRect { x: l.x - r.x, y: l.y - r.y, ..l }),
         };
         STATE.with(|s| *s.borrow_mut() = Some(state));
 
@@ -395,7 +444,117 @@ fn selection(s: &State) -> Option<IRect> {
         // A recording covers one monitor: the one the drag started on.
         Some(if s.mode == Mode::Record { r.intersect(&monitor_rect_at(s, px, py)) } else { r })
     } else {
-        s.hover
+        s.pinned.or(s.hover)
+    }
+}
+
+/// Modes whose selection can be kept on the screen and adjusted.
+fn adjustable(mode: Mode) -> bool {
+    matches!(mode, Mode::Region | Mode::Scroll | Mode::Record)
+}
+
+/// Where a selection may go: one monitor for a recording, else all screens.
+fn room_for(s: &State, r: IRect) -> IRect {
+    if s.mode == Mode::Record {
+        monitor_rect_at(s, r.x + r.w / 2, r.y + r.h / 2)
+    } else {
+        client_bounds(s)
+    }
+}
+
+/// What of the kept selection is at `(x, y)`: an edge or corner (a few pixels either side of
+/// it) or the inside.
+fn pin_hit(s: &State, x: i32, y: i32) -> Option<Grab> {
+    let p = s.pinned?;
+    let tol = ((6.0 * s.scale) as i32).max(4);
+    if !grow(p, tol).contains(x, y) {
+        return None;
+    }
+    // The nearer edge when both are within reach (a narrow selection).
+    let side = |v: i32, lo: i32, hi: i32| -> i8 {
+        let (dl, dh) = ((v - lo).abs(), (v - hi).abs());
+        match (dl <= tol, dh <= tol) {
+            (true, true) if dl < dh => -1,
+            (true, true) => 1,
+            (true, false) => -1,
+            (false, true) => 1,
+            _ => 0,
+        }
+    };
+    // In a selection too small to hold on to its inside, the inside wins (to move it).
+    let inner = p.w > 3 * tol && p.h > 3 * tol;
+    let (hx, hy) = (side(x, p.x, p.right() - 1), side(y, p.y, p.bottom() - 1));
+    if (hx, hy) == (0, 0) || (!inner && p.contains(x, y)) {
+        Some(Grab::Move)
+    } else {
+        Some(Grab::Edge(hx, hy))
+    }
+}
+
+/// The kept selection after dragging `e` to `(x, y)`, kept on the screen(s).
+fn edited(s: &State, e: &Edit, x: i32, y: i32) -> IRect {
+    let (dx, dy) = (x - e.from.0, y - e.from.1);
+    let r = e.rect;
+    let room = room_for(s, r);
+    match e.grab {
+        Grab::Move => {
+            let nx = (r.x + dx).clamp(room.x, (room.right() - r.w).max(room.x));
+            let ny = (r.y + dy).clamp(room.y, (room.bottom() - r.h).max(room.y));
+            IRect { x: nx, y: ny, ..r }
+        }
+        Grab::Edge(hx, hy) => {
+            let (mut l, mut t, mut rt, mut b) = (r.x, r.y, r.right(), r.bottom());
+            match hx {
+                -1 => l += dx,
+                1 => rt += dx,
+                _ => {}
+            }
+            match hy {
+                -1 => t += dy,
+                1 => b += dy,
+                _ => {}
+            }
+            // Dragged past the other edge: the selection turns over, never vanishes.
+            if l == rt {
+                rt += 1;
+            }
+            if t == b {
+                b += 1;
+            }
+            let out = IRect::from_ltrb(l, t, rt, b).intersect(&room);
+            if out.is_empty() {
+                r
+            } else {
+                out
+            }
+        }
+    }
+}
+
+/// The cursor over (or dragging) a kept selection.
+fn grab_cursor(g: Grab) -> windows_sys::core::PCWSTR {
+    match g {
+        Grab::Move => IDC_SIZEALL,
+        Grab::Edge(-1, -1) | Grab::Edge(1, 1) => IDC_SIZENWSE,
+        Grab::Edge(1, -1) | Grab::Edge(-1, 1) => IDC_SIZENESW,
+        Grab::Edge(_, 0) => IDC_SIZEWE,
+        Grab::Edge(_, _) => IDC_SIZENS,
+    }
+}
+
+/// Moves (or with `resize`, resizes) the kept selection by a pixel with the arrow keys.
+fn nudge_pinned(s: &mut State, dx: i32, dy: i32, resize: bool) {
+    let Some(p) = s.pinned else { return };
+    let room = room_for(s, p);
+    let r = if resize {
+        IRect { w: (p.w + dx).max(1), h: (p.h + dy).max(1), ..p }.intersect(&room)
+    } else {
+        let x = (p.x + dx).clamp(room.x, (room.right() - p.w).max(room.x));
+        let y = (p.y + dy).clamp(room.y, (room.bottom() - p.h).max(room.y));
+        IRect { x, y, ..p }
+    };
+    if !r.is_empty() {
+        s.pinned = Some(r);
     }
 }
 
@@ -461,6 +620,10 @@ fn update_hover(s: &mut State) {
     s.text_hover = None;
     s.qr_hover = None;
     s.table_hover = None;
+    if s.pinned.is_some() {
+        // The kept selection stays; nothing under the mouse is picked.
+        return;
+    }
     let ctrl = unsafe { GetKeyState(VK_CONTROL as i32) } < 0;
     // On a QR code (region and text mode): the code, to copy what it says.
     if matches!(s.mode, Mode::Region | Mode::Text) {
@@ -841,7 +1004,7 @@ fn bar_origin(s: &State) -> (i32, i32) {
     let gap = (16.0 * s.scale) as i32;
     let x = mon.x + (mon.w - w) / 2;
     let top = mon.y + gap;
-    if s.dragging {
+    if s.dragging || s.pinned.is_some() {
         if let Some(sel) = selection(s) {
             let room = (8.0 * s.scale) as i32;
             let hits = |y: i32| {
@@ -918,6 +1081,20 @@ unsafe fn decorations(s: &State, dc: HDC, draw: bool) -> Vec<IRect> {
             fill(dc, IRect { w: bw, ..line }, c);
             fill(dc, IRect { x: line.right() - bw, w: bw, ..line }, c);
             draw_marks(dc, marks, c, sc);
+            // A kept selection: a handle in the middle of every edge, beside the corner marks.
+            if s.pinned.is_some() && !s.dragging {
+                let len = (16.0 * sc) as i32;
+                if sel.w > 3 * len {
+                    let x = sel.x + sel.w / 2 - len / 2;
+                    fill(dc, IRect { x, y: marks.y, w: len, h: mark_w }, c);
+                    fill(dc, IRect { x, y: marks.bottom() - mark_w, w: len, h: mark_w }, c);
+                }
+                if sel.h > 3 * len {
+                    let y = sel.y + sel.h / 2 - len / 2;
+                    fill(dc, IRect { x: marks.x, y, w: mark_w, h: len }, c);
+                    fill(dc, IRect { x: marks.right() - mark_w, y, w: mark_w, h: len }, c);
+                }
+            }
         }
         regions.push(marks);
         // Size label above the selection (inside if there is no room), in the same color as
@@ -932,6 +1109,9 @@ unsafe fn decorations(s: &State, dc: HDC, draw: bool) -> Vec<IRect> {
         let hint = match qr {
             Some((_, hint)) => Some(hint),
             None if s.table_hover.is_some() && !s.dragging => Some(t("Click to copy the whole table")),
+            None if s.pinned.is_some() && !s.dragging && s.edit.is_none() => {
+                Some(t("Click inside or press Enter to capture. Drag the edges to adjust."))
+            }
             None => None,
         };
         if let Some(hint) = hint {
@@ -1100,8 +1280,26 @@ fn set_mode(s: &mut State, mode: Mode) {
         if mode == Mode::Text {
             start_reading(s);
         }
+        // A kept selection stays in the modes that take an area; a recording keeps the part
+        // on one monitor.
+        if !adjustable(mode) {
+            s.pinned = None;
+            s.edit = None;
+        } else if let Some(p) = s.pinned {
+            let r = p.intersect(&room_for(s, p));
+            s.pinned = (!r.is_empty()).then_some(r);
+        }
     }
     update_hover(s);
+}
+
+/// Whether a selection just made stays on the screen to adjust, instead of being captured:
+/// with the setting on (Shift: not this time), with Shift when it is off, and always once a
+/// selection was kept this time. Never a click on a QR code, and only in the area modes.
+fn keep(s: &State, sel: Option<IRect>) -> bool {
+    let shift = unsafe { GetKeyState(VK_SHIFT as i32) } < 0;
+    let qr_click = s.qr_hover.is_some() && !s.dragging;
+    adjustable(s.mode) && sel.is_some_and(|r| !r.is_empty()) && !qr_click && (s.keeping || s.adjust != shift)
 }
 
 fn finish(s: &mut State, rect: Option<IRect>) {
@@ -1163,6 +1361,16 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                 if s.bar_grab.is_some() {
                     drag_bar(s, x, y);
                     s.bar_hover = Some(Hit::Grip);
+                } else if let Some(mut e) = s.edit {
+                    // Moving starts after a few pixels, so a click inside still captures.
+                    if e.grab != Grab::Move || (x - e.from.0).abs() > 3 || (y - e.from.1).abs() > 3 {
+                        e.moved = true;
+                    }
+                    if e.moved {
+                        s.pinned = Some(edited(s, &e, x, y));
+                    }
+                    s.edit = Some(e);
+                    s.bar_hover = None;
                 } else if let Some((px, py)) = s.press {
                     if !s.dragging && ((x - px).abs() > 3 || (y - py).abs() > 3) {
                         s.dragging = true;
@@ -1187,11 +1395,17 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                 if s.bar_grab.is_some() {
                     return IDC_SIZEALL;
                 }
+                if let Some(e) = s.edit {
+                    return grab_cursor(e.grab);
+                }
                 match if s.press.is_none() { bar_at(s, pt.x - s.origin.0, pt.y - s.origin.1) } else { None } {
                     Some(Some(Hit::Grip)) => IDC_SIZEALL,
                     Some(_) => IDC_ARROW,
                     // A hand over a QR code: a click copies it.
                     None if (s.qr_hover.is_some() || s.table_hover.is_some()) && !s.dragging => IDC_HAND,
+                    None if s.press.is_none() => {
+                        pin_hit(s, pt.x - s.origin.0, pt.y - s.origin.1).map_or(IDC_CROSS, grab_cursor)
+                    }
                     None => IDC_CROSS,
                 }
             })
@@ -1222,8 +1436,17 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                     s.bar_grab.is_some()
                 }
                 None => {
-                    s.press = Some((x, y));
-                    s.dragging = false;
+                    if let (Some(grab), Some(rect)) = (pin_hit(s, x, y), s.pinned) {
+                        s.edit = Some(Edit { grab, from: (x, y), rect, moved: false });
+                    } else {
+                        // Away from a kept selection: a new one (a drag, or the window here).
+                        if s.pinned.take().is_some() {
+                            s.cur = (x, y);
+                            update_hover(s);
+                        }
+                        s.press = Some((x, y));
+                        s.dragging = false;
+                    }
                     true
                 }
             });
@@ -1242,9 +1465,24 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                     // Let go of the bar; it stays where it is.
                     let (x, y) = s.cur;
                     s.bar_hover = bar_at(s, x, y).flatten();
+                } else if let Some(e) = s.edit.take() {
+                    // A click inside the kept selection captures it.
+                    if e.grab == Grab::Move && !e.moved {
+                        let sel = s.pinned;
+                        finish(s, sel);
+                    }
                 } else if s.press.is_some() {
                     let sel = selection(s);
-                    finish(s, sel);
+                    if keep(s, sel) {
+                        s.pinned = sel;
+                        s.keeping = true;
+                        s.qr_hover = None;
+                        s.table_hover = None;
+                        s.press = None;
+                        s.dragging = false;
+                    } else {
+                        finish(s, sel);
+                    }
                 }
             });
             // A text pick may wait for the reading: show that.
@@ -1272,6 +1510,13 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                     let m = cursor_monitor_rect(s);
                     finish(s, Some(m))
                 }
+                // L: the area of the last screenshot, as a picture.
+                0x4C if matches!(s.mode, Mode::Region | Mode::Screen | Mode::AllScreens) => {
+                    if let Some(r) = s.last {
+                        s.pinned = None;
+                        finish(s, Some(r))
+                    }
+                }
                 // All screens: not for a recording, which covers one monitor.
                 0x41 if s.mode != Mode::Record => {
                     let all = client_bounds(s);
@@ -1292,10 +1537,15 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                 // Space: next mode. Ignore auto-repeat so holding it down does not spin through.
                 0x20 if lp & (1 << 30) == 0 => set_mode(s, s.mode.next()),
                 0x11 => update_hover(s), // Ctrl pressed: inner panes, or a paragraph of text
-                0x25 => nudge = Some((-1, 0)),
-                0x26 => nudge = Some((0, -1)),
-                0x27 => nudge = Some((1, 0)),
-                0x28 => nudge = Some((0, 1)),
+                0x25..=0x28 => {
+                    let d = [(-1, 0), (0, -1), (1, 0), (0, 1)][(vk - 0x25) as usize];
+                    if s.pinned.is_some() && s.edit.is_none() && s.press.is_none() {
+                        let shift = unsafe { GetKeyState(VK_SHIFT as i32) } < 0;
+                        nudge_pinned(s, d.0, d.1, shift);
+                    } else {
+                        nudge = Some(d);
+                    }
+                }
                 _ => {}
             });
             if let Some((dx, dy)) = nudge {

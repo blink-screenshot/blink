@@ -645,4 +645,12 @@ pub const TR: &[(&str, &str)] = &[
     ("the width in pixels", "piksel cinsinden genişlik"),
     ("the year, 2026", "yıl, 2026"),
     ("your Windows user name", "Windows kullanıcı adınız"),
+    ("Repeat last capture", "Son yakalamayı yinele"),
+    ("Repeat &last capture", "Son yakalamayı &yinele"),
+    ("Click inside or press Enter to capture. Drag the edges to adjust.", "Yakalamak için içine tıklayın veya Enter’a basın. Ayarlamak için kenarları sürükleyin."),
+    ("Adjust the selection before capturing", "Yakalamadan önce seçimi ayarla"),
+    ("After you drag a region or click a window, the selection stays on the screen. Drag its edges or corners to resize it, drag inside it to move it, or use the arrow keys (with Shift: resize). Click inside it or press Enter to capture, Esc cancels. Off: Blink captures at once, and holding Shift while you let go of the mouse keeps the selection this one time. On: Shift captures at once. F, A and L always capture at once.", "Bir bölgeyi sürükledikten veya bir pencereye tıkladıktan sonra seçim ekranda kalır. Boyutunu değiştirmek için kenarlarını veya köşelerini, taşımak için içini sürükleyin ya da ok tuşlarını kullanın (Shift ile: boyut). Yakalamak için içine tıklayın veya Enter’a basın, Esc iptal eder. Kapalı: Blink hemen yakalar; fareyi bırakırken Shift’i basılı tutarsanız seçim yalnızca bu sefer ekranda kalır. Açık: Shift hemen yakalar. F, A ve L her zaman hemen yakalar."),
+    ("Cut out a strip", "Bir şerit çıkar"),
+    ("Cut out", "Şerit çıkar"),
+    ("Drag down over a strip to cut it out of the image, or sideways for a strip of columns. The parts on either side are joined.", "Görüntüden bir şeridi çıkarmak için üzerinde aşağı doğru, sütunlardan oluşan bir şerit için yana doğru sürükleyin. İki yandaki parçalar birleştirilir."),
 ];

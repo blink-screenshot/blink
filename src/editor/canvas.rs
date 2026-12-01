@@ -180,6 +180,13 @@ pub fn show(app: &mut EditorApp, ctx: &egui::Context) {
                 Rect::from_two_pos(start, cur),
             );
         }
+        if let Drag::Cut { start, cur } = app.drag {
+            let (w, h) = (app.renderer.width(), app.renderer.height());
+            if let Some(cut) = crate::cutout::Cut::from_drag(start, cur, app.view_rect(), w, h) {
+                let strip = cut.rect(w, h).intersect(app.view_rect());
+                paint_cut(&painter, img_screen, v.rect_to_screen(strip), cut);
+            }
+        }
         paint_text_layer(app, &clip, &v);
         text_editor(app, ctx, &v);
         // Floating parts: reading, the private info panel, Copy / Hide at a selection.
@@ -380,6 +387,7 @@ fn begin_drag(app: &mut EditorApp, v: &View, start_screen: Pos2, tool: Tool) {
             }
         }
         Tool::Crop => app.drag = Drag::Crop { start, cur: start },
+        Tool::CutOut => app.drag = Drag::Cut { start, cur: start },
         Tool::SelectText => {
             let slack = 3.0 / v.zoom;
             let at = app.page().and_then(|p| p.word_at(start.x, start.y, slack)).filter(|i| app.word_visible(*i));
@@ -539,6 +547,7 @@ fn update_drag(app: &mut EditorApp, cur: Pos2, shift: bool) {
             }
         }
         Drag::Crop { start, .. } => app.drag = Drag::Crop { start, cur },
+        Drag::Cut { start, .. } => app.drag = Drag::Cut { start, cur },
         Drag::TextFlow { anchor } => {
             if let Some(end) = app.page().and_then(|p| p.nearest_word(cur.x, cur.y)) {
                 let (a, b) = (anchor.min(end), anchor.max(end));
@@ -599,6 +608,12 @@ fn end_drag(app: &mut EditorApp) {
                     app.text_edit = Some(TextEditing { id, focus_set: false, created: true });
                     app.selected = Some(id);
                 }
+            }
+        }
+        Drag::Cut { start, cur } => {
+            let (w, h) = (app.renderer.width(), app.renderer.height());
+            if let Some(cut) = crate::cutout::Cut::from_drag(start, cur, app.view_rect(), w, h) {
+                app.cut_out(cut);
             }
         }
         Drag::Crop { start, cur } => {
@@ -1001,6 +1016,28 @@ fn paint_crop(p: &Painter, img: Rect, sel: Rect, sel_img: Rect) {
         min.y = sel.min.y + 8.0;
     }
     let pill = Rect::from_min_size(min, size);
+    p.rect_filled(pill, size.y / 2.0, theme::ACCENT);
+    p.galley(pill.min + vec2(8.0, 3.5), galley, theme::INK);
+}
+
+/// Cut out: the strip that goes, shaded, between two lines in the accent color, with how much
+/// goes.
+fn paint_cut(p: &Painter, img: Rect, strip: Rect, cut: crate::cutout::Cut) {
+    let strip = strip.intersect(img);
+    p.rect_filled(strip, 0.0, Color32::from_black_alpha(170));
+    let s = Stroke::new(2.0_f32, theme::ACCENT);
+    let rows = cut.axis == crate::cutout::Axis::Rows;
+    if rows {
+        p.hline(strip.x_range(), strip.min.y, s);
+        p.hline(strip.x_range(), strip.max.y, s);
+    } else {
+        p.vline(strip.min.x, strip.y_range(), s);
+        p.vline(strip.max.x, strip.y_range(), s);
+    }
+    let label = format!("\u{2212}{} px", cut.len());
+    let galley = p.layout_no_wrap(label, FontId::proportional(12.0), theme::INK);
+    let size = galley.size() + vec2(16.0, 7.0);
+    let pill = Rect::from_center_size(strip.center(), size);
     p.rect_filled(pill, size.y / 2.0, theme::ACCENT);
     p.galley(pill.min + vec2(8.0, 3.5), galley, theme::INK);
 }

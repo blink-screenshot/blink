@@ -6,6 +6,7 @@ mod capture_bar;
 mod changelog;
 mod clip_ui;
 mod config;
+mod cutout;
 mod editor;
 mod emoji;
 mod frame;

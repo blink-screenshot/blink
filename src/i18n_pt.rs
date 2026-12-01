@@ -645,4 +645,12 @@ pub const PT: &[(&str, &str)] = &[
     ("the width in pixels", "a largura em pixels"),
     ("the year, 2026", "o ano, 2026"),
     ("your Windows user name", "seu nome de usuário do Windows"),
+    ("Repeat last capture", "Repetir a última captura"),
+    ("Repeat &last capture", "Repetir a ú&ltima captura"),
+    ("Click inside or press Enter to capture. Drag the edges to adjust.", "Clique dentro ou pressione Enter para capturar. Arraste as bordas para ajustar."),
+    ("Adjust the selection before capturing", "Ajustar a seleção antes de capturar"),
+    ("After you drag a region or click a window, the selection stays on the screen. Drag its edges or corners to resize it, drag inside it to move it, or use the arrow keys (with Shift: resize). Click inside it or press Enter to capture, Esc cancels. Off: Blink captures at once, and holding Shift while you let go of the mouse keeps the selection this one time. On: Shift captures at once. F, A and L always capture at once.", "Depois de arrastar uma região ou clicar em uma janela, a seleção fica na tela. Arraste as bordas ou os cantos para redimensionar, arraste por dentro para mover, ou use as setas (com Shift: redimensionar). Clique dentro ou pressione Enter para capturar; Esc cancela. Desligado: o Blink captura na hora, e segurar Shift ao soltar o mouse mantém a seleção só dessa vez. Ligado: Shift captura na hora. F, A e L sempre capturam na hora."),
+    ("Cut out a strip", "Remover uma faixa"),
+    ("Cut out", "Remover faixa"),
+    ("Drag down over a strip to cut it out of the image, or sideways for a strip of columns. The parts on either side are joined.", "Arraste para baixo sobre uma faixa para removê-la da imagem, ou para o lado para uma faixa de colunas. As partes de cada lado são unidas."),
 ];

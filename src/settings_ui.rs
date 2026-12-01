@@ -604,6 +604,12 @@ impl SettingsApp {
             t("Show magnifier while selecting"),
             Some(("magnifier", t("A zoomed view of the pixels around the mouse pointer, to start and end a selection on exactly the right pixel."))),
         );
+        check(
+            ui,
+            &mut c.adjust_selection,
+            t("Adjust the selection before capturing"),
+            Some(("adjust", t("After you drag a region or click a window, the selection stays on the screen. Drag its edges or corners to resize it, drag inside it to move it, or use the arrow keys (with Shift: resize). Click inside it or press Enter to capture, Esc cancels. Off: Blink captures at once, and holding Shift while you let go of the mouse keeps the selection this one time. On: Shift captures at once. F, A and L always capture at once."))),
+        );
         section(ui, t("Mouse pointer"));
         check(
             ui,
