@@ -610,6 +610,14 @@ fn draw_tool_icon(p: &Painter, r: Rect, tool: Tool, c: Color32) {
             round_line(p, vec![at(0.25, 0.0), at(0.25, 0.75), at(1.0, 0.75)], 1.8, c);
             round_line(p, vec![at(0.0, 0.25), at(0.75, 0.25), at(0.75, 1.0)], 1.8, c);
         }
+        Tool::CutOut => {
+            // A page with a strip taken out of its middle: the parts above and below, and
+            // scissor-like arrows pointing at the gap closing.
+            p.rect_stroke(Rect::from_min_max(at(0.1, 0.0), at(0.9, 0.3)), 1.5, s, StrokeKind::Middle);
+            p.rect_stroke(Rect::from_min_max(at(0.1, 0.7), at(0.9, 1.0)), 1.5, s, StrokeKind::Middle);
+            round_line(p, vec![at(0.4, 0.38), at(0.5, 0.46), at(0.6, 0.38)], 1.6, c);
+            round_line(p, vec![at(0.4, 0.62), at(0.5, 0.54), at(0.6, 0.62)], 1.6, c);
+        }
         Tool::SelectText => {
             // Four corners around a "T", like text mode on the capture bar.
             for (sx, sy) in [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)] {
@@ -720,6 +728,9 @@ fn properties(app: &mut EditorApp, ctx: &egui::Context, ui: &mut Ui) {
             hint(ui, t("Click an object to select it, drag to move it. Press ? for all shortcuts."));
         }
         Tool::SelectText => text_props(ui, ctx, app),
+        Tool::CutOut => {
+            hint(ui, t("Drag down over a strip to cut it out of the image, or sideways for a strip of columns. The parts on either side are joined."));
+        }
         Tool::Crop => {
             hint(ui, t("Drag over the image to crop."));
             if app.doc.crop.is_some() && ui.button(t("Reset crop")).clicked() {

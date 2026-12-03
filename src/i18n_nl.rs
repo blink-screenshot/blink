@@ -646,4 +646,12 @@ pub const NL: &[(&str, &str)] = &[
     ("the width in pixels", "de breedte in pixels"),
     ("the year, 2026", "het jaar, 2026"),
     ("your Windows user name", "je gebruikersnaam in Windows"),
+    ("Repeat last capture", "Laatste screenshot herhalen"),
+    ("Repeat &last capture", "&Laatste screenshot herhalen"),
+    ("Click inside or press Enter to capture. Drag the edges to adjust.", "Klik erin of druk op Enter om vast te leggen. Sleep de randen om aan te passen."),
+    ("Adjust the selection before capturing", "Selectie aanpassen voor het vastleggen"),
+    ("After you drag a region or click a window, the selection stays on the screen. Drag its edges or corners to resize it, drag inside it to move it, or use the arrow keys (with Shift: resize). Click inside it or press Enter to capture, Esc cancels. Off: Blink captures at once, and holding Shift while you let go of the mouse keeps the selection this one time. On: Shift captures at once. F, A and L always capture at once.", "Nadat je een gebied sleept of een venster aanklikt, blijft de selectie op het scherm staan. Sleep aan de randen of hoeken om de grootte aan te passen, sleep erbinnen om hem te verplaatsen, of gebruik de pijltjestoetsen (met Shift: grootte). Klik erin of druk op Enter om vast te leggen, Esc annuleert. Uit: Blink legt meteen vast, en als je Shift ingedrukt houdt bij het loslaten van de muis, blijft de selectie deze ene keer staan. Aan: Shift legt meteen vast. F, A en L leggen altijd meteen vast."),
+    ("Cut out a strip", "Een strook uitsnijden"),
+    ("Cut out", "Uitsnijden"),
+    ("Drag down over a strip to cut it out of the image, or sideways for a strip of columns. The parts on either side are joined.", "Sleep omlaag over een strook om die uit de afbeelding te knippen, of opzij voor een strook kolommen. De delen ernaast sluiten op elkaar aan."),
 ];

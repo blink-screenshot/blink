@@ -23,7 +23,6 @@ impl Hotkey {
     pub const fn new(ctrl: bool, alt: bool, shift: bool, vk: u32) -> Self {
         Self { ctrl, alt, shift, win: false, vk, force: false }
     }
-    #[cfg(test)]
     pub const fn none() -> Self {
         Self { ctrl: false, alt: false, shift: false, win: false, vk: 0, force: false }
     }
@@ -101,6 +100,9 @@ pub struct Hotkeys {
     pub text: Hotkey,
     /// Start a screen recording (the overlay in recording mode), or stop the one that runs.
     pub record: Hotkey,
+    /// Capture the same area as the last screenshot again, without the overlay. None by
+    /// default: every Print Screen combination is taken.
+    pub repeat: Hotkey,
 }
 
 impl Default for Hotkeys {
@@ -115,13 +117,14 @@ impl Default for Hotkeys {
             // Not Alt + Shift + Print Screen: Left Alt + Left Shift + Print Screen switches
             // High Contrast on in Windows.
             record: Hotkey::new(true, true, true, VK_SNAPSHOT),
+            repeat: Hotkey::none(),
         }
     }
 }
 
 impl Hotkeys {
     /// (stable id, display name, hotkey) for every capture hotkey.
-    pub fn list(&self) -> [(&'static str, &'static str, Hotkey); 7] {
+    pub fn list(&self) -> [(&'static str, &'static str, Hotkey); 8] {
         [
             ("region", crate::i18n::t("Region / window"), self.region),
             ("fullscreen", crate::i18n::t("Full screen"), self.fullscreen),
@@ -129,6 +132,7 @@ impl Hotkeys {
             ("scrolling", crate::i18n::t("Scrolling page"), self.scrolling),
             ("text", crate::i18n::t("Copy text from the screen"), self.text),
             ("record", crate::i18n::t("Record the screen"), self.record),
+            ("repeat", crate::i18n::t("Repeat last capture"), self.repeat),
             ("picker", crate::i18n::t("Capture menu"), self.picker),
         ]
     }
@@ -141,7 +145,39 @@ impl Hotkeys {
             "picker" => Some(&mut self.picker),
             "text" => Some(&mut self.text),
             "record" => Some(&mut self.record),
+            "repeat" => Some(&mut self.repeat),
             _ => None,
+        }
+    }
+}
+
+/// The area of the last screenshot, for *Repeat last capture* (`last_capture.json`, apart from
+/// the settings so saving the settings never overwrites it). Screen coordinates, physical pixels.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LastCapture {
+    pub x: i32,
+    pub y: i32,
+    pub w: i32,
+    pub h: i32,
+    /// How it was taken, for `{mode}` in the file name: region, window, screen or screens.
+    pub mode: String,
+}
+
+impl LastCapture {
+    fn path() -> PathBuf {
+        config_dir().join("last_capture.json")
+    }
+    pub fn load() -> Option<Self> {
+        Self::parse(&std::fs::read_to_string(Self::path()).ok()?)
+    }
+    fn parse(json: &str) -> Option<Self> {
+        serde_json::from_str::<Self>(json).ok().filter(|l| l.w > 0 && l.h > 0)
+    }
+    pub fn save(&self) {
+        if std::fs::create_dir_all(config_dir()).is_ok() {
+            if let Ok(json) = serde_json::to_string(self) {
+                std::fs::write(Self::path(), json).ok();
+            }
         }
     }
 }
@@ -329,6 +365,10 @@ pub struct Config {
     pub jpg_quality: u8,
     pub start_with_windows: bool,
     pub show_magnifier: bool,
+    /// After a region is dragged or a window clicked, keep the selection on the screen to
+    /// adjust it, and capture on a click inside it or Enter. Shift on letting go does the
+    /// opposite of this setting, for one capture.
+    pub adjust_selection: bool,
     pub close_editor_after_copy: bool,
     pub close_editor_after_save: bool,
     /// Milliseconds to wait for a page to settle after each scroll step.
@@ -380,6 +420,7 @@ impl Default for Config {
             jpg_quality: 90,
             start_with_windows: true,
             show_magnifier: true,
+            adjust_selection: false,
             close_editor_after_copy: false,
             close_editor_after_save: false,
             scroll_delay_ms: 120,
@@ -513,6 +554,17 @@ mod tests {
         let p = next_free_path(&dir, "%Q%", "gif");
         assert!(p.extension().is_some_and(|e| e == "gif"));
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn last_capture_reads_back() {
+        let l = LastCapture { x: -1920, y: 40, w: 800, h: 600, mode: "window".into() };
+        assert_eq!(LastCapture::parse(&serde_json::to_string(&l).unwrap()), Some(l));
+        assert_eq!(LastCapture::parse(r#"{"x":0,"y":0,"w":0,"h":10,"mode":"region"}"#), None);
+        assert_eq!(LastCapture::parse("not json"), None);
+        // Settings saved before the repeat hotkey existed: none, so it clashes with nothing.
+        let before: Config = serde_json::from_str(r#"{"hotkeys":{}}"#).unwrap();
+        assert!(!before.hotkeys.repeat.is_enabled());
     }
 
     #[test]

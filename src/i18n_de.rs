@@ -646,4 +646,12 @@ pub const DE: &[(&str, &str)] = &[
     ("the width in pixels", "die Breite in Pixeln"),
     ("the year, 2026", "das Jahr, 2026"),
     ("your Windows user name", "dein Windows-Benutzername"),
+    ("Repeat last capture", "Letzte Aufnahme wiederholen"),
+    ("Repeat &last capture", "&Letzte Aufnahme wiederholen"),
+    ("Click inside or press Enter to capture. Drag the edges to adjust.", "Zum Aufnehmen hineinklicken oder Enter drücken. Ränder ziehen zum Anpassen."),
+    ("Adjust the selection before capturing", "Auswahl vor der Aufnahme anpassen"),
+    ("After you drag a region or click a window, the selection stays on the screen. Drag its edges or corners to resize it, drag inside it to move it, or use the arrow keys (with Shift: resize). Click inside it or press Enter to capture, Esc cancels. Off: Blink captures at once, and holding Shift while you let go of the mouse keeps the selection this one time. On: Shift captures at once. F, A and L always capture at once.", "Wenn du einen Bereich aufziehst oder ein Fenster anklickst, bleibt die Auswahl auf dem Bildschirm. Ziehe an Rändern oder Ecken, um die Größe zu ändern, ziehe im Inneren, um sie zu verschieben, oder nutze die Pfeiltasten (mit Shift: Größe). Klicke hinein oder drücke Enter zum Aufnehmen, Esc bricht ab. Aus: Blink nimmt sofort auf; hältst du beim Loslassen der Maus Shift gedrückt, bleibt die Auswahl dieses eine Mal stehen. An: Shift nimmt sofort auf. F, A und L nehmen immer sofort auf."),
+    ("Cut out a strip", "Einen Streifen herausschneiden"),
+    ("Cut out", "Herausschneiden"),
+    ("Drag down over a strip to cut it out of the image, or sideways for a strip of columns. The parts on either side are joined.", "Ziehe nach unten über einen Streifen, um ihn aus dem Bild zu schneiden, oder seitwärts für einen Streifen aus Spalten. Die Teile daneben werden zusammengefügt."),
 ];

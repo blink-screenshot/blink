@@ -37,6 +37,8 @@ pub enum Icon {
     Stop,
     /// Pin a screenshot to the screen: a push pin.
     Pin,
+    /// Repeat the last capture: an arrow running round.
+    Repeat,
 }
 
 fn rrect(pb: &mut PathBuilder, l: f32, t: f32, r: f32, b: f32, rad: f32) {
@@ -195,6 +197,12 @@ fn path(icon: Icon) -> Option<tiny_skia::Path> {
         Icon::Exit => {
             line(&mut pb, &[(12.0, 2.5), (12.0, 11.5)]);
             arc(&mut pb, 12.0, 13.0, 8.5, -52.0, 232.0);
+        }
+        Icon::Repeat => {
+            // A circle that runs round into an arrow head (like Lucide's "rotate-cw").
+            arc(&mut pb, 12.0, 12.0, 8.5, 0.0, 315.0);
+            pb.line_to(20.5, 8.0);
+            line(&mut pb, &[(20.5, 3.5), (20.5, 8.0), (16.0, 8.0)]);
         }
         Icon::History => {
             // A clock whose rim runs back into an arrow (like Lucide's "history").

@@ -2,6 +2,15 @@
 
 All notable changes to Blink, per version. Every version is on [GitHub](https://github.com/blink-screenshot/blink/releases) with its installer; the release notes are taken from this file.
 
+## [1.7.0] - 2026-12-01
+
+### New features
+
+- **Adjust the selection before you capture.** Turn on *Adjust the selection before capturing* in Settings > Capture, and a region you drag or a window you click stays on the screen. Drag its edges or corners to make it bigger or smaller, drag inside it to move it, or use the arrow keys to move it a pixel at a time (with `Shift`: resize it). Click inside it or press `Enter` to capture. The setting is off, so capturing stays as quick as it was: hold `Shift` while you let go of the mouse to adjust just this once. `F`, `A` and `L` always capture at once. Suggested by @ms-2525 in #28.
+- **Repeat the last capture.** *Repeat last capture* in the tray menu takes the same area of the screen again, without the overlay, with the same name and after-capture steps. Give it a hotkey of your own in Settings > Hotkeys (it has none, because every Print Screen combination is taken), or press `L` in the capture overlay. It works after a region, a window, a screen, all screens or the active window. Suggested by @qhoato in #25.
+- **Cut out a strip.** The new *Cut out* tool in the editor (`U`, next to Crop) removes a strip from the middle of a screenshot and joins the parts on either side, for example the empty space in a long page. Drag down over the rows you want gone, or sideways for columns: the strip that goes is shaded while you drag. Annotations after the strip move with the image, and `Ctrl+Z` brings it all back. Suggested by @qhoato in #26.
+- **Türkçe.** Blink now also speaks Turkish (Settings > General > Language). Thanks to @digitalman53 (#27).
+
 ## [1.6.2] - 2026-11-24
 
 ### New features

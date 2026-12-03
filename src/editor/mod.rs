@@ -40,10 +40,12 @@ pub enum Tool {
     Emoji,
     Redact,
     Crop,
+    /// Removes a strip of the image and joins the rest.
+    CutOut,
 }
 
 /// Number of tools.
-pub const TOOLS: usize = 15;
+pub const TOOLS: usize = 16;
 
 impl Tool {
     /// In toolbar order.
@@ -63,6 +65,7 @@ impl Tool {
         Tool::Emoji,
         Tool::Redact,
         Tool::Crop,
+        Tool::CutOut,
     ];
     pub fn index(self) -> usize {
         Self::ALL.iter().position(|t| *t == self).unwrap()
@@ -75,7 +78,7 @@ impl Tool {
             Tool::Pen | Tool::Highlight => 2,
             Tool::Text | Tool::Callout | Tool::Step | Tool::Emoji => 3,
             Tool::Redact => 4,
-            Tool::Crop => 5,
+            Tool::Crop | Tool::CutOut => 5,
         }
     }
     /// Full name, for tooltips (in the interface language).
@@ -96,6 +99,7 @@ impl Tool {
             Tool::Emoji => t("Emoji stamp"),
             Tool::Redact => t("Blur / redact"),
             Tool::Crop => t("Crop"),
+            Tool::CutOut => t("Cut out a strip"),
         }
     }
     /// Short name, for the label under the icon.
@@ -116,6 +120,7 @@ impl Tool {
             Tool::Emoji => t("Emoji"),
             Tool::Redact => t("Redact"),
             Tool::Crop => t("Crop"),
+            Tool::CutOut => t("Cut out"),
         }
     }
     /// Stable name for the preferences file.
@@ -136,6 +141,7 @@ impl Tool {
             Tool::Emoji => "emoji",
             Tool::Redact => "redact",
             Tool::Crop => "crop",
+            Tool::CutOut => "cut_out",
         }
     }
     pub fn from_id(id: &str) -> Option<Tool> {
@@ -159,6 +165,7 @@ impl Tool {
             Tool::Emoji => Key::M,
             Tool::Redact => Key::B,
             Tool::Crop => Key::C,
+            Tool::CutOut => Key::U,
         }
     }
     /// The tool that creates annotations of this kind.
@@ -185,6 +192,8 @@ impl Tool {
 pub struct Doc {
     pub anns: Vec<Annotation>,
     pub crop: Option<Rect>,
+    /// The screenshot with strips cut out (*Cut out*); `None` while it is the original.
+    pub base: Option<Arc<tiny_skia::Pixmap>>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -214,6 +223,11 @@ pub enum Drag {
         moved: bool,
     },
     Crop {
+        start: Pos2,
+        cur: Pos2,
+    },
+    /// Cut out: the strip between `start` and `cur` (see `cutout::Cut::from_drag`).
+    Cut {
         start: Pos2,
         cur: Pos2,
     },
@@ -452,7 +466,7 @@ impl EditorApp {
                 .tool
                 .as_deref()
                 .and_then(Tool::from_id)
-                .filter(|t| *t != Tool::Crop && *t != Tool::SelectText)
+                .filter(|t| !matches!(t, Tool::Crop | Tool::CutOut | Tool::SelectText))
                 .unwrap_or(Tool::Arrow),
             styles,
             redact_mode: prefs.redact_mode.unwrap_or(RedactMode::Blur),
@@ -624,6 +638,7 @@ impl EditorApp {
     }
 
     fn after_history_change(&mut self) {
+        self.sync_base();
         if let Some(id) = self.selected {
             if self.find(id).is_none() {
                 self.selected = None;
@@ -631,6 +646,40 @@ impl EditorApp {
         }
         self.unsaved = true;
         self.invalidate();
+    }
+
+    /// Draws on the image of `doc` (after undo, redo or a cut out). When that is another image,
+    /// what was worked out from the old one (its text, the previews, the zoom) starts over.
+    fn sync_base(&mut self) {
+        if !self.renderer.use_base(self.doc.base.as_ref()) {
+            return;
+        }
+        self.ocr = textsel::OcrJob::Idle;
+        self.after_ocr = None;
+        self.text_sel.clear();
+        self.found.clear();
+        self.privacy = None;
+        self.shot_thumb = None;
+        self.pick_src = None;
+        self.frame_full = None;
+        self.frame_src = None;
+        self.zoom = None;
+        self.pan = Vec2::ZERO;
+        self.invalidate();
+    }
+
+    /// Removes the strip `cut` from the image (one undo step).
+    pub fn cut_out(&mut self, cut: crate::cutout::Cut) {
+        let Some(img) = crate::cutout::cut_pixmap(self.renderer.base(), cut) else { return };
+        self.finish_text_edit();
+        self.checkpoint();
+        crate::cutout::cut_annotations(&mut self.doc.anns, cut);
+        self.doc.crop = crate::cutout::cut_crop(self.doc.crop, cut);
+        self.doc.base = Some(Arc::new(img));
+        if self.selected.is_some_and(|id| self.find(id).is_none()) {
+            self.selected = None;
+        }
+        self.sync_base();
     }
 
     pub fn new_id(&mut self) -> u64 {
@@ -1080,7 +1129,7 @@ impl EditorApp {
                 self.tex_skip = None;
                 self.invalidate();
             }
-            Drag::Crop { .. } => {}
+            Drag::Crop { .. } | Drag::Cut { .. } => {}
             Drag::None if self.selected.is_some() => self.selected = None,
             Drag::None => self.escape_close(ctx),
             other => self.drag = other,

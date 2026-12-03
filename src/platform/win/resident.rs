@@ -112,6 +112,8 @@ enum Action {
     CopyRecording,
     /// Pins the screenshot of the current notification to the screen (not a menu item).
     PinCapture,
+    /// Captures the area of the last screenshot again, without the overlay.
+    Repeat,
 }
 
 /// Menu ids of the History submenu: `HISTORY_BASE + index`.
@@ -137,6 +139,7 @@ impl Action {
             Text,
             Record,
             StopRecording,
+            Repeat,
         ]
         .into_iter()
         .find(|a| *a as usize == id)
@@ -500,7 +503,7 @@ fn discard_balloon_image() {
 
 // ---- hotkeys -----------------------------------------------------------------------------
 
-fn bindings(c: &Config) -> [(Action, Hotkey, &'static str, &'static str); 7] {
+fn bindings(c: &Config) -> [(Action, Hotkey, &'static str, &'static str); 8] {
     // In the order of `Hotkeys::list`.
     let actions = [
         Action::Region,
@@ -509,6 +512,7 @@ fn bindings(c: &Config) -> [(Action, Hotkey, &'static str, &'static str); 7] {
         Action::Scrolling,
         Action::Text,
         Action::Record,
+        Action::Repeat,
         Action::Picker,
     ];
     let list = c.hotkeys.list();
@@ -939,6 +943,9 @@ unsafe fn show_menu(hwnd: HWND, full: bool) -> Option<Action> {
     if !recording {
         m.add(Action::Record as usize, Icon::Record, &menu_label(t("Recor&d the screen"), c.hotkeys.record));
     }
+    if crate::config::LastCapture::load().is_some() {
+        m.add(Action::Repeat as usize, Icon::Repeat, &menu_label(t("Repeat &last capture"), c.hotkeys.repeat));
+    }
     m.separator();
     let mut ids = Vec::new();
     if let Some((sub, list)) = if full && c.history_size > 0 { history_menu(&m) } else { None } {
@@ -1052,6 +1059,13 @@ fn monitor_under_cursor() -> IRect {
     monitor_at(cursor_pos()).map(|(m, _, _)| IRect::from_rect(m)).unwrap_or_else(virtual_screen)
 }
 
+/// The area of the last screenshot as far as it is on the screens now, with how it was taken.
+fn last_area() -> Option<(IRect, String)> {
+    let l = crate::config::LastCapture::load()?;
+    let r = IRect { x: l.x, y: l.y, w: l.w, h: l.h }.intersect(&virtual_screen());
+    (!r.is_empty()).then_some((r, l.mode))
+}
+
 fn capture(hwnd: HWND, action: Action, menu_was_open: bool) {
     if BUSY.with(|b| b.replace(true)) {
         return;
@@ -1066,6 +1080,9 @@ fn capture(hwnd: HWND, action: Action, menu_was_open: bool) {
     let mut shown: Option<IRect> = None;
     // What the file name may say about it (`{app}`, `{mode}`).
     let mut meta = Meta::default();
+    // The area a picture was taken of, for *Repeat last capture* (not scrolling, text or
+    // recording: those cannot be repeated as a plain picture).
+    let mut repeatable: Option<IRect> = None;
     let img: Option<RgbaImage> = match action {
         Action::Region | Action::Scrolling | Action::Text | Action::Record => {
             let windows = top_level_windows();
@@ -1082,7 +1099,12 @@ fn capture(hwnd: HWND, action: Action, menu_was_open: bool) {
                     // would take the clicks there. Ours is in the frozen screenshot already,
                     // so it can go now. (Other apps' notifications cannot be removed.)
                     hide_balloon(hwnd);
-                    match overlay::select(&shot, windows, mode, c.show_magnifier) {
+                    let opts = overlay::Options {
+                        magnifier: c.show_magnifier,
+                        adjust: c.adjust_selection,
+                        last: last_area().map(|(r, _)| r),
+                    };
+                    match overlay::select(&shot, windows, mode, &opts) {
                         Some(out) if out.record => {
                             drop(shot);
                             start_recording(hwnd, out.rect, &c);
@@ -1113,6 +1135,7 @@ fn capture(hwnd: HWND, action: Action, menu_was_open: bool) {
                             meta.app = app;
                             meta.mode = Some(if window { "window" } else { "region" }.into());
                             shown = Some(out.rect.intersect(&shot.rect));
+                            repeatable = shown;
                             shot.crop_rgba(out.rect)
                         }
                         None => None,
@@ -1126,12 +1149,14 @@ fn capture(hwnd: HWND, action: Action, menu_was_open: bool) {
             meta.mode = Some("screen".into());
             let r = monitor_under_cursor();
             shown = Some(r);
+            repeatable = shown;
             grab_rgba(r, c.hdr_screenshots)
         }
         Action::AllScreens => {
             meta.app = target_app_window().and_then(super::capture::app_of);
             meta.mode = Some("screens".into());
             shown = Some(virtual_screen());
+            repeatable = shown;
             grab_rgba(virtual_screen(), c.hdr_screenshots)
         }
         Action::ActiveWindow => {
@@ -1152,10 +1177,24 @@ fn capture(hwnd: HWND, action: Action, menu_was_open: bool) {
             let r = target.and_then(window_bounds).map(|r| r.intersect(&virtual_screen())).filter(|r| !r.is_empty());
             let r = r.unwrap_or_else(monitor_under_cursor);
             shown = Some(r);
+            repeatable = shown;
             grab_rgba(r, c.hdr_screenshots)
         }
+        Action::Repeat => match last_area() {
+            Some((r, mode)) => {
+                meta.app = super::capture::app_at(r, &top_level_windows()).0;
+                meta.mode = Some(mode).filter(|m| !m.is_empty());
+                shown = Some(r);
+                grab_rgba(r, c.hdr_screenshots)
+            }
+            None => None,
+        },
         _ => None,
     };
+    if let (Some(r), Some(_)) = (repeatable, &img) {
+        let mode = meta.mode.clone().unwrap_or_default();
+        crate::config::LastCapture { x: r.x, y: r.y, w: r.w, h: r.h, mode }.save();
+    }
     if let Some(img) = img {
         let pointer = pointer.zip(shown).and_then(|((p, x, y), r)| {
             let p = Pointer { img: p, x: x - r.x, y: y - r.y };
@@ -1587,6 +1626,11 @@ fn run_action(hwnd: HWND, action: Action, from_menu: bool) {
         | Action::Scrolling
         | Action::AllScreens
         | Action::Text => capture(hwnd, action, from_menu),
+        // Nothing to repeat yet (or that area is off every screen now): pick one.
+        Action::Repeat => match last_area() {
+            Some(_) => capture(hwnd, action, from_menu),
+            None => capture(hwnd, Action::Region, from_menu),
+        },
         Action::Record => {
             if RECORDING.with(|r| r.borrow().is_some()) {
                 rec::stop_recording();

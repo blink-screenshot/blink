@@ -1,8 +1,8 @@
 //! Text in the editor: the "Select text (OCR)" tool and "Find private info".
 //!
 //! The screenshot is read once, on a worker thread, the first time it is needed (the tool is
-//! chosen, or private info is looked for); the image never changes in the editor, only the
-//! annotations on top of it, so the result stays valid. Text is selected like in a document
+//! chosen, or private info is looked for). Only *Cut out* changes the image itself, and then
+//! the reading starts over (`EditorApp::sync_base`). Text is selected like in a document
 //! (drag from a word) or with a box (drag from an empty spot), copied with Ctrl+C or the
 //! floating Copy button, and can be hidden with the redaction tool's mode in one step.
 //!
