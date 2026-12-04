@@ -71,8 +71,13 @@ pub fn setup_style(ctx: &egui::Context, fonts: &Arc<Fonts>) {
     v.widgets.inactive.fg_stroke = Stroke::new(1.0_f32, p.text);
     v.widgets.hovered.fg_stroke = Stroke::new(1.0_f32, p.text);
     v.widgets.active.fg_stroke = Stroke::new(1.0_f32, p.text);
-    ctx.set_visuals(v);
-    ctx.style_mut(|s| {
+    // egui keeps a dark and a light style and picks one by its own theme setting, which by
+    // default follows Windows and only learns the Windows mode on the first frame. Blink
+    // chooses the variant itself (`pal()`), so egui is pinned to it and both styles get the
+    // same look: otherwise a window could open with egui's plain default style (issue #30).
+    ctx.set_theme(if p.dark { egui::Theme::Dark } else { egui::Theme::Light });
+    ctx.all_styles_mut(|s| {
+        s.visuals = v.clone();
         s.spacing.item_spacing = vec2(6.0, 6.0);
         s.spacing.button_padding = vec2(10.0, 5.0);
         s.spacing.slider_width = 110.0;
@@ -1565,5 +1570,21 @@ mod tests {
         }
         // A group wider than the room gets a row of its own.
         assert_eq!(pack_rows(&[50.0, 500.0, 50.0], 200.0, 3.0), vec![1, 1, 1]);
+    }
+
+    #[test]
+    fn the_style_survives_whatever_mode_windows_reports() {
+        // Issue #30: the style was set before the first frame, for egui's guess of the theme;
+        // when Windows then reported the other mode, egui switched to its default style.
+        for system in [egui::Theme::Light, egui::Theme::Dark] {
+            let ctx = egui::Context::default();
+            setup_style(&ctx, &Fonts::load());
+            let input = egui::RawInput { system_theme: Some(system), ..Default::default() };
+            let _ = ctx.run(input, |_| {});
+            let style = ctx.style();
+            assert_eq!(style.visuals.selection.bg_fill, ACCENT, "{system:?}");
+            assert_eq!(style.visuals.panel_fill, pal().panel, "{system:?}");
+            assert_eq!(style.spacing.interact_size.y, 26.0, "{system:?}");
+        }
     }
 }

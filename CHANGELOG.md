@@ -2,6 +2,13 @@
 
 All notable changes to Blink, per version. Every version is on [GitHub](https://github.com/blink-screenshot/blink/releases) with its installer; the release notes are taken from this file.
 
+## [1.7.1] - 2026-12-04
+
+### Bug fixes
+
+- **Settings and other windows look right in light mode.** When Windows was set to light mode, the settings, editor, update and welcome windows could open with a plain default look (blue highlights, square checkboxes, tighter spacing) until you switched the theme. They now open with Blink's own look straight away. Reported by @silverwings15 in #30.
+- **No more border around window screenshots.** A screenshot of a window on Windows 11 included the thin outline Windows draws around it, with a bit of the desktop showing through on every edge. Blink now leaves that outline out. Maximized windows were not affected. Reported by @silverwings15 in #31.
+
 ## [1.7.0] - 2026-12-01
 
 ### New features

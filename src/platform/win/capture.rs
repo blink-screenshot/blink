@@ -225,7 +225,8 @@ pub struct WinInfo {
     pub rect: IRect,
 }
 
-/// Visible window bounds without the invisible resize border / drop shadow.
+/// Visible window bounds without the invisible resize border / drop shadow, and without the
+/// thin outline Windows 11 draws around a window.
 /// (Using GetWindowRect here is what makes many tools capture a strip of desktop
 /// around each window.)
 pub fn window_bounds(hwnd: HWND) -> Option<IRect> {
@@ -241,8 +242,66 @@ pub fn window_bounds(hwnd: HWND) -> Option<IRect> {
             return None;
         }
         let ir = IRect::from_rect(r);
+        let ir = if ok { inset(ir, outline_width(hwnd)) } else { ir };
         (!ir.is_empty()).then_some(ir)
     }
+}
+
+/// Width in pixels of the outline Windows 11 draws around `hwnd`, inside its frame bounds:
+/// 1 point, so 2 pixels at 150 %. It is half transparent, so in a screenshot it shows as a
+/// line of mixed-in desktop on every edge (issue #31). 0 where there is none: Windows 10
+/// (which does not know the attribute), maximized windows, windows without a frame, and
+/// windows that switched the outline off.
+fn outline_width(hwnd: HWND) -> i32 {
+    use windows_sys::Win32::Graphics::Dwm::{
+        DWMWA_BORDER_COLOR, DWMWA_COLOR_NONE, DWMWA_VISIBLE_FRAME_BORDER_THICKNESS,
+    };
+    use windows_sys::Win32::UI::WindowsAndMessaging::{IsZoomed, GWL_STYLE, WS_CAPTION, WS_THICKFRAME};
+    unsafe {
+        let style = GetWindowLongW(hwnd, GWL_STYLE) as u32;
+        if IsZoomed(hwnd) != 0 || style & (WS_CAPTION | WS_THICKFRAME) == 0 {
+            return 0;
+        }
+        let mut color: u32 = 0;
+        let got_color = DwmGetWindowAttribute(
+            hwnd,
+            DWMWA_BORDER_COLOR as u32,
+            &mut color as *mut u32 as *mut core::ffi::c_void,
+            std::mem::size_of::<u32>() as u32,
+        ) == 0;
+        if got_color && color == DWMWA_COLOR_NONE {
+            return 0;
+        }
+        let mut width: u32 = 0;
+        let ok = DwmGetWindowAttribute(
+            hwnd,
+            DWMWA_VISIBLE_FRAME_BORDER_THICKNESS as u32,
+            &mut width as *mut u32 as *mut core::ffi::c_void,
+            std::mem::size_of::<u32>() as u32,
+        ) == 0;
+        if ok {
+            outline_or_none(width)
+        } else {
+            0
+        }
+    }
+}
+
+/// A sane outline width, or 0: never more than a few pixels, whatever DWM answers.
+fn outline_or_none(width: u32) -> i32 {
+    if width <= 4 {
+        width as i32
+    } else {
+        0
+    }
+}
+
+/// `r` made smaller by `by` pixels on every side; `r` itself if that would leave nothing.
+fn inset(r: IRect, by: i32) -> IRect {
+    if by <= 0 || r.w <= 2 * by || r.h <= 2 * by {
+        return r;
+    }
+    IRect { x: r.x + by, y: r.y + by, w: r.w - 2 * by, h: r.h - 2 * by }
 }
 
 pub fn class_name(hwnd: HWND) -> String {
@@ -568,4 +627,26 @@ pub fn app_at(rect: IRect, windows: &[WinInfo]) -> (Option<String>, bool) {
         .iter()
         .find(|w| cx >= w.rect.x && cy >= w.rect.y && cx < w.rect.x + w.rect.w && cy < w.rect.y + w.rect.h);
     (under.and_then(|w| app_of(w.hwnd)), exact)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_window_outline_is_trimmed_from_every_edge() {
+        let r = IRect { x: 100, y: 50, w: 1234, h: 947 };
+        assert_eq!(inset(r, 2), IRect { x: 102, y: 52, w: 1230, h: 943 });
+        assert_eq!(inset(r, 0), r);
+        // Never trims a window away.
+        let tiny = IRect { x: 0, y: 0, w: 3, h: 40 };
+        assert_eq!(inset(tiny, 2), tiny);
+    }
+
+    #[test]
+    fn an_odd_outline_width_is_ignored() {
+        assert_eq!(outline_or_none(2), 2);
+        assert_eq!(outline_or_none(0), 0);
+        assert_eq!(outline_or_none(u32::MAX), 0);
+    }
 }
