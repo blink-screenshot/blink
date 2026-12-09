@@ -35,11 +35,22 @@ New-Item -ItemType Directory -Force $out | Out-Null
 $log = Join-Path $out 'log.txt'
 function Log($m) { "$(Get-Date -Format HH:mm:ss) $m" | Tee-Object -Append -FilePath $log }
 Log "SetRes 1920x1080: $([U]::SetRes(1920,1080))"
+# GDI screen copies come out black on the runner (no active console session); Desktop
+# Duplication works, so the whole session is recorded with ffmpeg's ddagrab and each shot
+# is taken from that video afterwards, at the time logged here.
+$ff = (Get-Command ffmpeg -ErrorAction SilentlyContinue).Source
+Log "ffmpeg: $ff"
+$video = Join-Path $out 'session.mkv'
+$ffp = Start-Process $ff -ArgumentList '-hide_banner','-loglevel','error','-f','lavfi','-i','ddagrab=output_idx=0:framerate=10:draw_mouse=1','-vf','hwdownload,format=bgra','-c:v','ffv1','-t','240',"`"$video`"" -PassThru -RedirectStandardError (Join-Path $out 'ffmpeg.txt')
+$t0 = Get-Date
+Start-Sleep 3
+$marks = @()
 $exe = Join-Path $root 'target\release\Blink.exe'
 $sample = Join-Path $PSScriptRoot 'sample.png'
 $cfgDir = Join-Path $env:APPDATA 'Blink'
 
 function Shot($name) {
+  $script:marks += [pscustomobject]@{ name = $name; t = ((Get-Date) - $t0).TotalSeconds }
   $b = [System.Windows.Forms.SystemInformation]::VirtualScreen
   $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
   $g = [System.Drawing.Graphics]::FromImage($bmp)
@@ -154,4 +165,14 @@ StopBlink
 Start-Process $exe -ArgumentList '--settings'; Start-Sleep 4
 Shot '18-settings'
 StopBlink
-Log 'done'
+Log 'stopping ffmpeg'
+Start-Sleep 2
+Stop-Process -Id $ffp.Id -ErrorAction SilentlyContinue
+Start-Sleep 3
+foreach ($m in $marks) {
+  $ts = [string]::Format([Globalization.CultureInfo]::InvariantCulture, '{0:0.00}', [Math]::Max(0, $m.t - 0.15))
+  & $ff -hide_banner -loglevel error -y -ss $ts -i $video -frames:v 1 (Join-Path $out "$($m.name)-dda.png")
+}
+Get-ChildItem (Join-Path $env:USERPROFILE 'Videos\Blink') -Filter *.mp4 -ErrorAction SilentlyContinue | Copy-Item -Destination $out
+Remove-Item $video -ErrorAction SilentlyContinue
+Log 'done' 
