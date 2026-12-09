@@ -2,6 +2,23 @@
 
 All notable changes to Blink, per version. Every version is on [GitHub](https://github.com/blink-screenshot/blink/releases) with its installer; the release notes are taken from this file.
 
+## [1.8.0] - 2026-12-09
+
+### New features
+
+- **Start a capture from the command line.** `Blink --capture` opens the capture overlay, so a script, a launcher or a key on a macro keyboard can start a screenshot. Add `window`, `screen`, `screens`, `scrolling`, `text`, `record` or `last` for the other kinds of capture (`record` again stops the recording). When Blink is already running it captures at once; otherwise Blink starts and then captures. Suggested by @lollita in #33.
+
+### Improvements
+
+- **Sharper text in the editor, settings and other windows.** Text is drawn with font hinting now, which makes it crisper, most of all at 125% and 150% scaling. Letters and words are also spaced more evenly. It is still not Windows' own ClearType, which these windows cannot use, but it comes closer. Reported by @silverwings15 in #36.
+- **Even spacing in explanations.** The text that opens when you click an **i** in Settings no longer stretches the spaces between words to fill each line. Reported by @silverwings15 in #36.
+
+- **Square checkboxes, and a pipette to pick a color.** Checkboxes are small squares with rounded corners now instead of circles. *Pick from screenshot* in the custom color picker shows the same pipette as the eyedropper button next to the colors, instead of a drop.
+
+### Bug fixes
+
+- **The "i" sits in the middle of its circle.** The letter on the info buttons in Settings was a little too low. Reported by @silverwings15 in #36.
+
 ## [1.7.1] - 2026-12-04
 
 ### Bug fixes

@@ -142,22 +142,34 @@ fn info(ui: &mut egui::Ui, id: &str, text: &str) {
     let p = ui.painter();
     let c = rect.center();
     p.circle_stroke(c, 7.5, egui::Stroke::new(1.2_f32, if hovered { pal().text } else { pal().muted }));
-    p.text(
-        c + vec2(0.0, 0.5),
-        egui::Align2::CENTER_CENTER,
-        "i",
-        egui::FontId::new(11.0, egui::FontFamily::Name("ui_semibold".into())),
-        if hovered { pal().text } else { pal().muted },
-    );
-    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, t("More information")));
+    // Centre the letter itself in the circle, not its line: the line has room for descenders
+    // below, so the "i" sat low (#36).
+    let color = if hovered { pal().text } else { pal().muted };
+    let galley =
+        p.layout_no_wrap("i".into(), egui::FontId::new(11.0, egui::FontFamily::Name("ui_semibold".into())), color);
+    let ink = galley
+        .rows
+        .iter()
+        .flat_map(|r| {
+            r.glyphs
+                .iter()
+                .map(move |g| egui::Rect::from_min_size(r.pos + g.pos.to_vec2() + g.uv_rect.offset, g.uv_rect.size))
+        })
+        .reduce(|a, b| a.union(b))
+        .unwrap_or(egui::Rect::from_min_size(egui::Pos2::ZERO, galley.size()));
+    let ppp = ui.ctx().pixels_per_point();
+    let at = c - ink.center().to_vec2();
+    p.galley(egui::pos2((at.x * ppp).round() / ppp, (at.y * ppp).round() / ppp), galley, color);
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, t("More information")));
     let popup = ui.make_persistent_id(("info", id));
-    if resp.clone().on_hover_text(t("What does this do?")).clicked() {
-        ui.memory_mut(|m| m.toggle_popup(popup));
-    }
-    egui::popup_below_widget(ui, popup, &resp, egui::PopupCloseBehavior::CloseOnClickOutside, |ui| {
-        ui.set_max_width(320.0);
-        ui.add(egui::Label::new(RichText::new(text).color(pal().text)).wrap());
-    });
+    let resp = resp.on_hover_text(t("What does this do?"));
+    egui::Popup::from_toggle_button_response(&resp)
+        .id(popup)
+        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+        .show(|ui| {
+            ui.set_max_width(320.0);
+            ui.add(egui::Label::new(RichText::new(text).color(pal().text)).wrap());
+        });
 }
 
 /// A small square button with the "opens in the browser" icon (a box with an arrow out of
@@ -183,7 +195,7 @@ fn external_link(ui: &mut egui::Ui, url: &str) -> egui::Response {
     p.line_segment([egui::pos2(l + 4.5, bo - 4.5), tip], stroke);
     p.line_segment([tip, egui::pos2(tip.x - 4.5, tip.y)], stroke);
     p.line_segment([tip, egui::pos2(tip.x, tip.y + 4.5)], stroke);
-    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, t("Open website")));
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, t("Open website")));
     resp.on_hover_text(url).on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
@@ -309,7 +321,8 @@ fn vk_of(key: egui::Key) -> Option<u32> {
 }
 
 impl eframe::App for SettingsApp {
-    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        let ctx = &ui.ctx().clone();
         // The tray process rewrites the status after every (re)registration.
         if self.hotkeys_read.elapsed() > Duration::from_millis(800) {
             self.hotkeys = HotkeyStatus::load();
@@ -317,9 +330,9 @@ impl eframe::App for SettingsApp {
         }
         ctx.request_repaint_after(Duration::from_secs(1));
         self.record_keys(ctx);
-        egui::TopBottomPanel::bottom("buttons")
+        egui::Panel::bottom("buttons")
             .frame(egui::Frame::NONE.fill(pal().panel).inner_margin(egui::Margin::symmetric(16, 10)))
-            .show(ctx, |ui| {
+            .show(ui, |ui| {
                 ui.horizontal(|ui| {
                     let dirty = format!("{:?}", self.cfg) != format!("{:?}", self.saved);
                     let save =
@@ -360,12 +373,12 @@ impl eframe::App for SettingsApp {
                     }
                 });
             });
-        egui::SidePanel::left("nav")
+        egui::Panel::left("nav")
             .resizable(false)
-            .exact_width(170.0)
+            .exact_size(170.0)
             .show_separator_line(false)
             .frame(egui::Frame::NONE.fill(pal().panel).inner_margin(egui::Margin::symmetric(10, 14)))
-            .show(ctx, |ui| {
+            .show(ui, |ui| {
                 crate::editor::brand_header(ui, &self.logo, "Blink", &format!("v{}", crate::update::CURRENT));
                 ui.add_space(12.0);
                 ui.spacing_mut().item_spacing.y = 4.0;
@@ -382,7 +395,7 @@ impl eframe::App for SettingsApp {
             });
         egui::CentralPanel::default()
             .frame(egui::Frame::NONE.fill(pal().panel_raised).inner_margin(egui::Margin::symmetric(22, 8)))
-            .show(ctx, |ui| {
+            .show(ui, |ui| {
                 egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
                     // Room between the text and the scroll bar.
                     egui::Frame::NONE.inner_margin(egui::Margin { right: 18, ..Default::default() }).show(ui, |ui| {
@@ -783,19 +796,19 @@ impl SettingsApp {
                         }
                     });
                 });
-                let edit_id = egui::Id::new("filename_pattern");
+                let edit_id = egui::Id::unique("filename_pattern");
                 let out = egui::TextEdit::singleline(&mut c.filename_pattern).id(edit_id).desired_width(400.0).show(ui);
                 // Where a variable button inserts: the cursor, or the end.
                 let cursor_id = edit_id.with("cursor");
                 if let Some(r) = out.cursor_range {
-                    ui.ctx().data_mut(|d| d.insert_temp(cursor_id, r.primary.ccursor.index));
+                    ui.ctx().data_mut(|d| d.insert_temp(cursor_id, r.primary.index.0));
                 }
                 note(ui, t("Type \\ to make a folder: everything before it becomes a folder in the output folder, made when the first screenshot goes in. {year}-{month}\\{app}_{time} saves each month in a folder of its own, with the program you captured in the name. Recordings are named the same way."));
                 ui.horizontal_wrapped(|ui| {
                     ui.spacing_mut().item_spacing = vec2(4.0, 4.0);
                     ui.label(RichText::new(t("Insert:")).small().color(pal().muted));
                     for var in crate::naming::VARIABLES {
-                        let chip = egui::Button::new(RichText::new(var).small().monospace()).small();
+                        let chip = egui::Button::new(RichText::new(var)).small();
                         if ui.add(chip).on_hover_text(crate::naming::describe(var)).clicked() {
                             let len = c.filename_pattern.chars().count();
                             let at = ui.ctx().data(|d| d.get_temp::<usize>(cursor_id)).unwrap_or(len).min(len);

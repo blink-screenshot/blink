@@ -174,7 +174,7 @@ impl Fonts {
         let fallback = || {
             let defs = eframe::egui::FontDefinitions::default();
             let fd = defs.font_data.values().next().expect("egui ships default fonts");
-            FontArc::try_from_vec(fd.font.to_vec()).expect("egui's default font is valid")
+            FontArc::try_from_vec((*fd.font).as_ref().to_vec()).expect("egui's default font is valid")
         };
         let regular = read(&["segoeui.ttf"]).unwrap_or_else(fallback);
         let semibold = read(&["seguisb.ttf", "segoeuib.ttf"]).unwrap_or_else(|| regular.clone());

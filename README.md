@@ -80,6 +80,8 @@ Blink checks for updates once a day. Installing an update is one click; the down
 | Capture menu | `Ctrl + Print Screen` |
 | Repeat last capture | none: choose one in Settings > Hotkeys |
 
+**From the command line** (for scripts, launchers or a key on a macro keyboard): `Blink --capture` starts a region capture, and `Blink --capture window`, `screen`, `screens`, `scrolling`, `text`, `record` or `last` the others. A running Blink takes it at once; otherwise Blink starts and then captures.
+
 **In the capture overlay:** drag = region · click = window · hold Ctrl = inner pane · `F` this screen · `A` all screens · `S` scrolling · `T` copy text (click = line, Ctrl + click = paragraph, drag = region) · `R` record (drag = region, click = window, `F` = screen) · Space = next mode · arrow keys = move the mouse 1 px · `Esc` or right-click = cancel.
 
 **In the editor:** `V` select, `X` select text (OCR), `R` rectangle, `E` ellipse, `S` shapes, `L` line, `A` arrow, `P` freehand, `H` highlighter, `T` text, `O` speech bubble, `N` step, `M` emoji, `B` blur, `C` crop, `U` cut out · hold `Ctrl` to select with any tool · `Shift` = straight/square · `Ctrl+Z / Ctrl+Y` · `Ctrl+C` copy, `Ctrl+S` save, `Ctrl+Shift+S` save as, `Ctrl+P` pin to the screen · `F1` or `?` lists every shortcut.

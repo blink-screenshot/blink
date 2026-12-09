@@ -8,8 +8,7 @@ use crate::render::Fonts;
 use crate::theme::{self, pal};
 use eframe::egui::{
     self, pos2, vec2, Align, Align2, Color32, CornerRadius, FontData, FontDefinitions, FontFamily, FontId, Layout,
-    Margin, Painter, Pos2, Rect, Response, RichText, Sense, Shape, Stroke, StrokeKind, Ui, Vec2, WidgetInfo,
-    WidgetType,
+    Margin, Painter, Pos2, Rect, Response, RichText, Role, Sense, Shape, Stroke, StrokeKind, Ui, Vec2, WidgetInfo,
 };
 use std::sync::Arc;
 
@@ -57,6 +56,7 @@ pub fn setup_style(ctx: &egui::Context, fonts: &Arc<Fonts>) {
     v.window_corner_radius = CornerRadius::same(14);
     v.menu_corner_radius = CornerRadius::same(10);
     v.window_stroke = Stroke::new(1.0_f32, p.border);
+    v.handle_shape = egui::style::HandleShape::Circle;
     for w in [&mut v.widgets.inactive, &mut v.widgets.hovered, &mut v.widgets.active, &mut v.widgets.open] {
         w.corner_radius = CornerRadius::same(theme::radius(30.0));
     }
@@ -200,12 +200,13 @@ fn toolbar_row_height(labels: bool) -> f32 {
     button + 2.0 * CAPSULE_MARGIN as f32 + 2.0
 }
 
-pub fn toolbar(app: &mut EditorApp, ctx: &egui::Context) {
+pub fn toolbar(app: &mut EditorApp, ui: &mut egui::Ui) {
+    let ctx = &ui.ctx().clone();
     let labels = app.config.show_tool_labels;
-    egui::TopBottomPanel::top("toolbar")
+    egui::Panel::top("toolbar")
         .frame(egui::Frame::NONE.fill(pal().panel).inner_margin(Margin::symmetric(10, 7)))
         .show_separator_line(false)
-        .show(ctx, |ui| {
+        .show(ui, |ui| {
             const GAP: f32 = 3.0;
             const ROW_GAP: f32 = 4.0;
             let row_h = toolbar_row_height(labels);
@@ -216,13 +217,13 @@ pub fn toolbar(app: &mut EditorApp, ctx: &egui::Context) {
             // previous frame), so a longer translation or the "Copied" label cannot make the
             // buttons run over the tools. egui does not wrap groups by itself, so the rows are
             // laid out here, each exactly one capsule high so every group lines up.
-            let right_id = egui::Id::new("toolbar_right_width");
+            let right_id = egui::Id::unique("toolbar_right_width");
             let right = ctx.data(|d| d.get_temp::<f32>(right_id)).unwrap_or(380.0) + 12.0;
             let left_w = (full - right).max(120.0);
             // Room for the text labels of Background / Mockup next to the tools.
             let wide = left_w > if labels { 1000.0 } else { 820.0 };
             let groups = tool_groups();
-            let width_id = |i: usize| egui::Id::new(("toolbar_group_width", i, labels, wide));
+            let width_id = |i: usize| egui::Id::unique(("toolbar_group_width", i, labels, wide));
             let widths: Vec<f32> = groups
                 .iter()
                 .enumerate()
@@ -240,7 +241,7 @@ pub fn toolbar(app: &mut EditorApp, ctx: &egui::Context) {
             for (r, &n) in rows.iter().enumerate() {
                 let rect =
                     Rect::from_min_size(pos2(origin.x, origin.y + r as f32 * (row_h + ROW_GAP)), vec2(left_w, row_h));
-                ui.allocate_new_ui(
+                ui.scope_builder(
                     egui::UiBuilder::new().max_rect(rect).layout(Layout::left_to_right(Align::Center)),
                     |ui| {
                         ui.spacing_mut().item_spacing = vec2(GAP, 0.0);
@@ -258,7 +259,7 @@ pub fn toolbar(app: &mut EditorApp, ctx: &egui::Context) {
 
             // The buttons on the right, on the first row, centred like the groups.
             let right_rect = Rect::from_min_size(origin, vec2(full, row_h));
-            ui.allocate_new_ui(
+            ui.scope_builder(
                 egui::UiBuilder::new().max_rect(right_rect).layout(Layout::right_to_left(Align::Center)),
                 |ui| {
                     let start_x = ui.max_rect().right();
@@ -417,7 +418,7 @@ fn button_colors(ui: &Ui, resp: &Response, selected: bool) -> (Color32, Color32)
 /// Gives a custom-drawn button a name for screen readers, and a focus ring for keyboard users.
 fn accessible(ui: &Ui, resp: &Response, name: &str, selected: bool) {
     let enabled = ui.is_enabled();
-    resp.widget_info(|| WidgetInfo::selected(WidgetType::Button, enabled, selected, name));
+    resp.widget_info(|| WidgetInfo::selected(Role::Button, enabled, selected, name));
     if resp.has_focus() {
         ui.painter().rect_stroke(
             resp.rect.expand(1.0),
@@ -693,11 +694,12 @@ fn draw_mockup_icon(p: &Painter, r: Rect, c: Color32) {
 
 // ---- property bar ---------------------------------------------------------------------------
 
-pub fn property_bar(app: &mut EditorApp, ctx: &egui::Context) {
-    egui::TopBottomPanel::top("props")
+pub fn property_bar(app: &mut EditorApp, ui: &mut egui::Ui) {
+    let ctx = &ui.ctx().clone();
+    egui::Panel::top("props")
         .frame(egui::Frame::NONE.fill(pal().panel_raised).inner_margin(Margin::symmetric(12, 6)))
         .show_separator_line(false)
-        .show(ctx, |ui| {
+        .show(ui, |ui| {
             ui.horizontal_top(|ui| {
                 // The groups wrap onto a second row instead of being cut off in a narrow window.
                 let w = (ui.available_width() - 40.0).max(100.0);
@@ -876,22 +878,31 @@ fn custom_color(ui: &mut Ui, app: &mut EditorApp, tool: Tool, current: Color32, 
     }
     accessible(ui, &resp, t("Custom color"), custom);
     let popup_id = ui.make_persistent_id(("custom_color", tool.id(), fill));
-    if resp.clone().on_hover_text(t("Custom color")).clicked() {
-        ui.memory_mut(|m| m.toggle_popup(popup_id));
-    }
-    egui::popup_below_widget(ui, popup_id, &resp, egui::PopupCloseBehavior::CloseOnClickOutside, |ui| {
-        ui.set_min_width(220.0);
-        let mut c = if current.a() == 0 { Color32::from_rgba_unmultiplied(255, 255, 255, 160) } else { current };
-        let alpha = if fill { egui::color_picker::Alpha::OnlyBlend } else { egui::color_picker::Alpha::Opaque };
-        if egui::color_picker::color_picker_color32(ui, &mut c, alpha) {
-            app.apply_style(tool, |s| if fill { s.fill = c } else { s.stroke = c });
-        }
-        ui.add_space(4.0);
-        if ui.button(format!("\u{1F4A7} {}", t("Pick from screenshot"))).clicked() {
-            ui.memory_mut(|m| m.close_popup());
-            app.start_eyedropper(EyeTarget { tool, fill });
-        }
-    });
+    let resp = resp.on_hover_text(t("Custom color"));
+    egui::Popup::from_toggle_button_response(&resp)
+        .id(popup_id)
+        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+        .layout(Layout::top_down_justified(Align::Min))
+        .show(|ui| {
+            ui.set_min_width(220.0);
+            let mut c = if current.a() == 0 { Color32::from_rgba_unmultiplied(255, 255, 255, 160) } else { current };
+            let alpha = if fill { egui::color_picker::Alpha::OnlyBlend } else { egui::color_picker::Alpha::Opaque };
+            if egui::color_picker::color_picker_color32(ui, &mut c, alpha) {
+                app.apply_style(tool, |s| if fill { s.fill = c } else { s.stroke = c });
+            }
+            ui.add_space(4.0);
+            // The same pipette as the eyedropper button next to the colors.
+            let icon = egui::IdSalt::new("pick_icon");
+            let pick =
+                egui::Button::new((egui::Atom::custom(icon, vec2(14.0, 14.0)), t("Pick from screenshot"))).atom_ui(ui);
+            if let Some(r) = pick.rect(icon) {
+                draw_eyedropper(ui.painter(), r, ui.style().interact(&pick.response).text_color());
+            }
+            if pick.response.clicked() {
+                ui.close();
+                app.start_eyedropper(EyeTarget { tool, fill });
+            }
+        });
     let picking = app.eyedropper == Some(EyeTarget { tool, fill });
     let (r, eye) = ui.allocate_exact_size(vec2(22.0, 22.0), Sense::click());
     let (bg, fg) = button_colors(ui, &eye, picking);
@@ -1018,20 +1029,21 @@ fn emoji_picker(ui: &mut Ui, ctx: &egui::Context, app: &mut EditorApp, current: 
     }
     let resp = ui.add(egui::Button::new(t("More...")).min_size(vec2(0.0, 26.0)));
     let popup_id = ui.make_persistent_id("emoji_more");
-    if resp.clicked() {
-        ui.memory_mut(|m| m.toggle_popup(popup_id));
-    }
-    egui::popup_below_widget(ui, popup_id, &resp, egui::PopupCloseBehavior::CloseOnClickOutside, |ui| {
-        ui.set_width(9.0 * 30.0);
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing = vec2(4.0, 4.0);
-            for (id, ..) in all {
-                if emoji_button(ui, ctx, app, id, *id == current) {
-                    ui.memory_mut(|m| m.close_popup());
+    egui::Popup::from_toggle_button_response(&resp)
+        .id(popup_id)
+        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+        .layout(Layout::top_down_justified(Align::Min))
+        .show(|ui| {
+            ui.set_width(9.0 * 30.0);
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = vec2(4.0, 4.0);
+                for (id, ..) in all {
+                    if emoji_button(ui, ctx, app, id, *id == current) {
+                        ui.close();
+                    }
                 }
-            }
+            });
         });
-    });
 }
 
 /// One stamp in the picker; true when clicked.
@@ -1151,7 +1163,7 @@ fn swatch(ui: &mut Ui, c: Color32, selected: bool) -> Response {
     }
     let [r, g, b, _] = c.to_array();
     let name = format!("#{r:02X}{g:02X}{b:02X}");
-    resp.widget_info(|| WidgetInfo::selected(WidgetType::RadioButton, true, selected, &name));
+    resp.widget_info(|| WidgetInfo::selected(Role::RadioButton, true, selected, &name));
     resp
 }
 
@@ -1166,7 +1178,7 @@ fn no_fill_swatch(ui: &mut Ui, selected: bool) -> Response {
         [rect.center() + vec2(-4.6, 4.6), rect.center() + vec2(4.6, -4.6)],
         Stroke::new(1.5_f32, Color32::from_rgb(239, 68, 68)),
     );
-    resp.widget_info(|| WidgetInfo::selected(WidgetType::RadioButton, true, selected, t("No fill")));
+    resp.widget_info(|| WidgetInfo::selected(Role::RadioButton, true, selected, t("No fill")));
     resp
 }
 
@@ -1290,11 +1302,12 @@ fn text_props(ui: &mut Ui, ctx: &egui::Context, app: &mut EditorApp) {
 
 // ---- status bar ----------------------------------------------------------------------------
 
-pub fn status_bar(app: &mut EditorApp, ctx: &egui::Context) {
-    egui::TopBottomPanel::bottom("status")
+pub fn status_bar(app: &mut EditorApp, ui: &mut egui::Ui) {
+    let ctx = &ui.ctx().clone();
+    egui::Panel::bottom("status")
         .frame(egui::Frame::NONE.fill(pal().panel).inner_margin(Margin::symmetric(12, 3)))
         .show_separator_line(false)
-        .show(ctx, |ui| {
+        .show(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 10.0;
                 let muted = pal().muted;
@@ -1351,15 +1364,14 @@ fn status_divider(ui: &mut Ui) {
 }
 
 /// Messages (copied, saved, errors) as a pill at the bottom center of the canvas.
-pub fn toast_overlay(app: &mut EditorApp, ctx: &egui::Context) {
+pub fn toast_overlay(app: &mut EditorApp, ctx: &egui::Context, area: Rect) {
     let Some(toast) = &app.toast else { return };
     let age = toast.at.elapsed().as_secs_f32();
     let alpha = if age > 3.4 { ((4.0 - age) / 0.6).clamp(0.0, 1.0) } else { 1.0 };
-    let area = ctx.available_rect();
     let (fill, fg) = if toast.error { (pal().error, Color32::WHITE) } else { (theme::INK, Color32::WHITE) };
-    egui::Area::new(egui::Id::new("toast"))
+    egui::Area::new(egui::Id::unique("toast"))
         .order(egui::Order::Foreground)
-        .anchor(Align2::CENTER_BOTTOM, vec2(0.0, -(ctx.screen_rect().bottom() - area.bottom()) - 18.0))
+        .anchor(Align2::CENTER_BOTTOM, vec2(0.0, -(ctx.content_rect().bottom() - area.bottom()) - 18.0))
         .interactable(false)
         .show(ctx, |ui| {
             egui::Frame::NONE
@@ -1381,8 +1393,8 @@ pub fn toast_overlay(app: &mut EditorApp, ctx: &egui::Context) {
 // ---- dialogs ---------------------------------------------------------------------------------
 
 fn dim(ctx: &egui::Context) {
-    let screen = ctx.screen_rect();
-    ctx.layer_painter(egui::LayerId::new(egui::Order::Middle, egui::Id::new("dim"))).rect_filled(
+    let screen = ctx.content_rect();
+    ctx.layer_painter(egui::LayerId::new(egui::Order::Middle, egui::Id::unique("dim"))).rect_filled(
         screen,
         0.0,
         Color32::from_black_alpha(120),
@@ -1580,8 +1592,9 @@ mod tests {
             let ctx = egui::Context::default();
             setup_style(&ctx, &Fonts::load());
             let input = egui::RawInput { system_theme: Some(system), ..Default::default() };
-            let _ = ctx.run(input, |_| {});
-            let style = ctx.style();
+            // No renderer here to take the font texture: drop it on purpose (egui checks).
+            ctx.run_ui(input, |_| {}).textures_delta.clear();
+            let style = ctx.global_style();
             assert_eq!(style.visuals.selection.bg_fill, ACCENT, "{system:?}");
             assert_eq!(style.visuals.panel_fill, pal().panel, "{system:?}");
             assert_eq!(style.spacing.interact_size.y, 26.0, "{system:?}");

@@ -654,4 +654,5 @@ pub const DE: &[(&str, &str)] = &[
     ("Cut out a strip", "Einen Streifen herausschneiden"),
     ("Cut out", "Herausschneiden"),
     ("Drag down over a strip to cut it out of the image, or sideways for a strip of columns. The parts on either side are joined.", "Ziehe nach unten über einen Streifen, um ihn aus dem Bild zu schneiden, oder seitwärts für einen Streifen aus Spalten. Die Teile daneben werden zusammengefügt."),
+    ("Unknown capture mode \"{0}\". Use one of these: {1}.", "Unbekannter Aufnahmemodus \"{0}\". Verwende einen davon: {1}."),
 ];

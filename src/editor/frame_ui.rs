@@ -8,16 +8,17 @@ use eframe::egui::{
     self, vec2, Color32, CornerRadius, FontFamily, Margin, Rect, RichText, Sense, Stroke, StrokeKind, Ui,
 };
 
-pub fn panel(app: &mut EditorApp, ctx: &egui::Context) {
+pub fn panel(app: &mut EditorApp, ui: &mut egui::Ui) {
+    let ctx = &ui.ctx().clone();
     let before = app.frame.clone();
     if app.panel_collapsed {
         // Folded away: a slim strip to bring it back.
-        egui::SidePanel::right("frame_folded")
+        egui::Panel::right("frame_folded")
             .resizable(false)
-            .exact_width(34.0)
+            .exact_size(34.0)
             .show_separator_line(false)
             .frame(egui::Frame::NONE.fill(pal().panel).inner_margin(Margin::symmetric(4, 10)))
-            .show(ctx, |ui| {
+            .show(ui, |ui| {
                 if ui
                     .add(egui::Button::new("\u{2039}").min_size(vec2(26.0, 26.0)))
                     .on_hover_text(t("Show the background / mockup panel (Ctrl+B)"))
@@ -28,12 +29,12 @@ pub fn panel(app: &mut EditorApp, ctx: &egui::Context) {
             });
         return;
     }
-    egui::SidePanel::right("frame")
+    egui::Panel::right("frame")
         .resizable(false)
-        .exact_width(316.0)
+        .exact_size(316.0)
         .show_separator_line(false)
         .frame(egui::Frame::NONE.fill(pal().panel).inner_margin(Margin::symmetric(8, 8)))
-        .show(ctx, |ui| {
+        .show(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if ui
@@ -105,7 +106,7 @@ fn toggle_switch(ui: &mut Ui, on: &mut bool) -> egui::Response {
     }
     let t = ui.ctx().animate_bool(resp.id, *on);
     let bg = pal().control_strong.lerp_to_gamma(ui::ACCENT, t);
-    resp.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::Checkbox, true, *on, ""));
+    resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, true, *on, ""));
     ui.painter().rect_filled(rect, 9.0, bg);
     let x = egui::lerp(rect.left() + 9.0..=rect.right() - 9.0, t);
     // The knob turns to ink on the pink of an active switch.

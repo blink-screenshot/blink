@@ -55,10 +55,7 @@ impl Fonts {
                 .get("Ubuntu-Light")
                 .or_else(|| defs.font_data.values().next())
                 .expect("egui ships default fonts");
-            match &fd.font {
-                std::borrow::Cow::Borrowed(b) => b,
-                std::borrow::Cow::Owned(v) => keep(v.clone()),
-            }
+            keep((*fd.font).as_ref().to_vec())
         };
         let regular = from_disk(&["segoeui.ttf"]).unwrap_or_else(fallback);
         let bold = from_disk(&["segoeuib.ttf", "seguisb.ttf"]).unwrap_or(regular);

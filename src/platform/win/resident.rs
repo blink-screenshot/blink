@@ -228,7 +228,8 @@ fn cfg() -> Config {
     CONFIG.with(|c| c.borrow().clone())
 }
 
-pub fn run_resident() -> Result<(), String> {
+/// `capture`: a capture to start as soon as the tray runs (`Blink --capture`).
+pub fn run_resident(capture: Option<crate::platform::CaptureKind>) -> Result<(), String> {
     unsafe {
         let mutex_name = wide("Local\\BlinkScreenshotResident");
         let mutex = CreateMutexW(std::ptr::null(), 1, mutex_name.as_ptr());
@@ -238,7 +239,13 @@ pub fn run_resident() -> Result<(), String> {
             let other = FindWindowW(class.as_ptr(), std::ptr::null());
             if !other.is_null() {
                 AllowSetForegroundWindow(ASFW_ANY);
-                PostMessageW(other, OPEN_SETTINGS_MSG, 0, 0);
+                match capture {
+                    Some(kind) => {
+                        let id = RegisterWindowMessageW(wide(CAPTURE_MESSAGE).as_ptr());
+                        PostMessageW(other, id, kind.code(), 0)
+                    }
+                    None => PostMessageW(other, OPEN_SETTINGS_MSG, 0, 0),
+                };
             }
             return Ok(());
         }
@@ -330,6 +337,9 @@ pub fn run_resident() -> Result<(), String> {
         }
         start_update_checks(hwnd);
         start_history_cleanup();
+        if let Some(kind) = capture {
+            PostMessageW(hwnd, CAPTURE_REQUEST.with(|c| c.get()), kind.code(), 0);
+        }
 
         let mut msg: MSG = std::mem::zeroed();
         while GetMessageW(&mut msg, std::ptr::null_mut(), 0, 0) > 0 {
@@ -1727,7 +1737,18 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
         return 0;
     }
     if msg == CAPTURE_REQUEST.with(|c| c.get()) {
-        run_action(hwnd, Action::Region, false);
+        use crate::platform::CaptureKind;
+        let action = match CaptureKind::from_code(wp) {
+            CaptureKind::Region => Action::Region,
+            CaptureKind::Window => Action::ActiveWindow,
+            CaptureKind::Screen => Action::Fullscreen,
+            CaptureKind::Screens => Action::AllScreens,
+            CaptureKind::Scrolling => Action::Scrolling,
+            CaptureKind::Text => Action::Text,
+            CaptureKind::Record => Action::Record,
+            CaptureKind::Last => Action::Repeat,
+        };
+        run_action(hwnd, action, false);
         return 0;
     }
     if msg == RELOAD.with(|c| c.get()) {

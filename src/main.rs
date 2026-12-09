@@ -152,12 +152,22 @@ fn main() {
         Some("--record-test") => platform::record_test(),
         Some("--update") => update_ui::run(),
         Some("--welcome") => welcome_ui::run(),
+        // `Blink --capture [region|window|screen|...]`: for scripts, launchers and keys of
+        // other apps. A running tray takes the capture; otherwise Blink starts with it.
+        Some("--capture") => match platform::CaptureKind::parse(arg(1)) {
+            Some(kind) if platform::request_capture(kind) => Ok(()),
+            Some(kind) => platform::run_resident(Some(kind)),
+            None => Err(i18n::tf(
+                "Unknown capture mode \"{0}\". Use one of these: {1}.",
+                &[&arg(1).unwrap_or(""), &platform::CaptureKind::names_list()],
+            )),
+        },
         Some(p) if !p.starts_with("--") && std::path::Path::new(p).is_file() => {
             // "Open with Blink" from Explorer.
             let path = PathBuf::from(p);
             imageio::load_image_file(&path).and_then(|img| editor::run(img, Some(path)))
         }
-        _ => platform::run_resident(),
+        _ => platform::run_resident(None),
     };
 
     if let Err(e) = result {

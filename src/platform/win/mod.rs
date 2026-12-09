@@ -100,8 +100,8 @@ pub fn notify_resident_reload() {
     }
 }
 
-/// Asks the tray process to start a region capture. False when it is not running.
-pub fn request_capture() -> bool {
+/// Asks the tray process to start a capture. False when it is not running.
+pub fn request_capture(kind: super::CaptureKind) -> bool {
     let class = wide(RESIDENT_CLASS);
     let msg = wide(CAPTURE_MESSAGE);
     unsafe {
@@ -110,7 +110,11 @@ pub fn request_capture() -> bool {
             return false;
         }
         let id = RegisterWindowMessageW(msg.as_ptr());
-        PostMessageW(hwnd, id, 0, 0) != 0
+        // The overlay has to come to the front, from a process that is not the foreground one.
+        windows_sys::Win32::UI::WindowsAndMessaging::AllowSetForegroundWindow(
+            windows_sys::Win32::UI::WindowsAndMessaging::ASFW_ANY,
+        );
+        PostMessageW(hwnd, id, kind.code(), 0) != 0
     }
 }
 

@@ -190,7 +190,8 @@ fn running_installed_copy() -> bool {
 }
 
 impl eframe::App for UpdateApp {
-    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        let ctx = &ui.ctx().clone();
         self.receive();
         let want = match &self.state {
             State::Available(r) if !r.notes.is_empty() => egui::vec2(560.0, 460.0),
@@ -206,7 +207,7 @@ impl eframe::App for UpdateApp {
         let mut action: Option<Box<dyn FnOnce(&mut Self)>> = None;
         egui::CentralPanel::default()
             .frame(egui::Frame::NONE.fill(pal().panel_raised).inner_margin(egui::Margin::same(20)))
-            .show(ctx, |ui| match &self.state {
+            .show(ui, |ui| match &self.state {
                 State::Checking => {
                     heading(ui, t("Checking for updates"));
                     ui.horizontal(|ui| {

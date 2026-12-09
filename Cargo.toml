@@ -1,6 +1,6 @@
 [package]
 name = "blink"
-version = "1.7.1"
+version = "1.8.0"
 edition = "2021"
 description = "Lightweight screenshot tool for Windows with an annotation editor, real redaction, backgrounds and device mockups"
 license = "GPL-3.0-or-later"
@@ -17,7 +17,10 @@ name = "Blink"
 path = "src/main.rs"
 
 [dependencies]
-eframe = { version = "=0.31.1", default-features = false, features = ["glow", "default_fonts", "x11"] }
+eframe = { version = "=0.38.0", default-features = false, features = ["glow", "default_fonts", "x11", "wayland"] }
+# The same egui as eframe's, for the emoji / icon fonts egui had by default before 0.38 (the
+# color picker's copy button).
+egui = { version = "=0.38.0", default-features = false, features = ["monochrome_emoji_fonts"] }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "bmp", "gif", "webp", "ico"] }
 tiny-skia = "0.11"
 ab_glyph = "0.2"

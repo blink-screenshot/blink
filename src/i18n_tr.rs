@@ -653,4 +653,5 @@ pub const TR: &[(&str, &str)] = &[
     ("Cut out a strip", "Bir şerit çıkar"),
     ("Cut out", "Şerit çıkar"),
     ("Drag down over a strip to cut it out of the image, or sideways for a strip of columns. The parts on either side are joined.", "Görüntüden bir şeridi çıkarmak için üzerinde aşağı doğru, sütunlardan oluşan bir şerit için yana doğru sürükleyin. İki yandaki parçalar birleştirilir."),
+    ("Unknown capture mode \"{0}\". Use one of these: {1}.", "Bilinmeyen yakalama modu \"{0}\". Şunlardan birini kullanın: {1}."),
 ];

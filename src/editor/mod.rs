@@ -1018,8 +1018,8 @@ impl EditorApp {
             return;
         }
         // Esc on an open popup (color picker, stamps) only closes that popup.
-        let popup = ctx.memory(|m| m.any_popup_open());
-        let typing = self.text_edit.is_some() || ctx.wants_keyboard_input() || popup;
+        let popup = ctx.any_popup_open();
+        let typing = self.text_edit.is_some() || ctx.egui_wants_keyboard_input() || popup;
         self.space_down = !typing && ctx.input(|i| i.key_down(egui::Key::Space));
         // Use the modifiers carried by each key event, not the live modifier state, so
         // quick key combinations are never missed.
@@ -1136,10 +1136,9 @@ impl EditorApp {
         }
     }
 
-    fn update_texture(&mut self, ctx: &egui::Context) {
+    /// `canvas`: what is left after the toolbars and the side panel.
+    fn update_texture(&mut self, ctx: &egui::Context, canvas: egui::Vec2) {
         let ppp = ctx.pixels_per_point();
-        // What is left after the toolbars and the side panel: the canvas of this frame.
-        let canvas = ctx.available_rect().size();
         let layout = self.frame_layout();
         if let (Some((_, _, have)), Some(l)) = (&self.frame_tex, &layout) {
             let want = self.preview_scale(l, ppp, canvas);
@@ -1246,7 +1245,7 @@ pub(crate) fn texture_image(pm: &tiny_skia::Pixmap, x: usize, y: usize, w: usize
                 .map(|p| egui::Color32::from_rgba_premultiplied(p[0], p[1], p[2], p[3])),
         );
     }
-    egui::ColorImage { size: [w, h], pixels }
+    egui::ColorImage::new([w, h], pixels)
 }
 
 impl eframe::App for EditorApp {
@@ -1254,7 +1253,8 @@ impl eframe::App for EditorApp {
         crate::theme::pal().canvas.to_normalized_gamma_f32()
     }
 
-    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        let ctx = &ui.ctx().clone();
         if ctx.input(|i| i.viewport().close_requested()) && !self.allow_close {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
             self.request_close(ctx);
@@ -1267,12 +1267,12 @@ impl eframe::App for EditorApp {
         }
         self.poll_ocr(ctx);
         self.handle_shortcuts(ctx);
-        ui::toolbar(self, ctx);
-        ui::property_bar(self, ctx);
-        textsel::privacy_bar(self, ctx);
-        ui::status_bar(self, ctx);
+        ui::toolbar(self, ui);
+        ui::property_bar(self, ui);
+        textsel::privacy_bar(self, ui);
+        ui::status_bar(self, ui);
         if self.frame.active() {
-            frame_ui::panel(self, ctx);
+            frame_ui::panel(self, ui);
         }
         if self.doc.crop != self.thumb_crop {
             // The background previews show the (cropped) screenshot.
@@ -1291,8 +1291,10 @@ impl eframe::App for EditorApp {
         for id in ids {
             self.emoji_texture(ctx, &id);
         }
-        self.update_texture(ctx);
-        canvas::show(self, ctx);
+        // What is left after the toolbars and the side panel: the canvas of this frame.
+        let canvas_rect = ui.available_rect_before_wrap();
+        self.update_texture(ctx, canvas_rect.size());
+        canvas::show(self, ui);
         if self.confirm_close {
             ui::confirm_close_dialog(self, ctx);
         }
@@ -1302,7 +1304,7 @@ impl eframe::App for EditorApp {
         if self.show_shortcuts {
             ui::shortcuts_window(self, ctx);
         }
-        ui::toast_overlay(self, ctx);
+        ui::toast_overlay(self, ctx, canvas_rect);
         if let Some(at) = self.copied_at {
             if at.elapsed().as_secs_f32() > 1.6 {
                 self.copied_at = None;

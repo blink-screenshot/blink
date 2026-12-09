@@ -654,4 +654,5 @@ pub const ES: &[(&str, &str)] = &[
     ("Cut out a strip", "Quitar una franja"),
     ("Cut out", "Quitar franja"),
     ("Drag down over a strip to cut it out of the image, or sideways for a strip of columns. The parts on either side are joined.", "Arrastra hacia abajo sobre una franja para quitarla de la imagen, o hacia un lado para una franja de columnas. Las partes a cada lado se unen."),
+    ("Unknown capture mode \"{0}\". Use one of these: {1}.", "Modo de captura desconocido \"{0}\". Usa uno de estos: {1}."),
 ];

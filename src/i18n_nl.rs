@@ -654,4 +654,5 @@ pub const NL: &[(&str, &str)] = &[
     ("Cut out a strip", "Een strook uitsnijden"),
     ("Cut out", "Uitsnijden"),
     ("Drag down over a strip to cut it out of the image, or sideways for a strip of columns. The parts on either side are joined.", "Sleep omlaag over een strook om die uit de afbeelding te knippen, of opzij voor een strook kolommen. De delen ernaast sluiten op elkaar aan."),
+    ("Unknown capture mode \"{0}\". Use one of these: {1}.", "Onbekende opnamemodus \"{0}\". Gebruik een van deze: {1}."),
 ];

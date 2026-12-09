@@ -66,7 +66,8 @@ fn step(ui: &mut egui::Ui, n: u32, title: &str, add: impl FnOnce(&mut egui::Ui))
 }
 
 impl eframe::App for WelcomeApp {
-    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        let ctx = &ui.ctx().clone();
         if self.checked.elapsed() > Duration::from_secs(1) {
             self.snipping = platform::print_screen_opens_snipping();
             self.checked = Instant::now();
@@ -74,7 +75,7 @@ impl eframe::App for WelcomeApp {
         ctx.request_repaint_after(Duration::from_secs(1));
         egui::CentralPanel::default()
             .frame(egui::Frame::NONE.fill(pal().panel_raised).inner_margin(egui::Margin::same(24)))
-            .show(ctx, |ui| {
+            .show(ui, |ui| {
                 ui.horizontal(|ui| {
                     ui.add(egui::Image::new(&self.logo).fit_to_exact_size(vec2(40.0, 40.0)));
                     ui.label(
@@ -134,7 +135,7 @@ impl eframe::App for WelcomeApp {
                     if ui
                         .add(egui::Button::new(RichText::new(t("Take a test capture")).strong().color(theme::INK)).fill(theme::ACCENT))
                         .clicked()
-                        && platform::request_capture()
+                        && platform::request_capture(platform::CaptureKind::Region)
                     {
                         ctx.send_viewport_cmd(egui::ViewportCommand::Close);
                     }

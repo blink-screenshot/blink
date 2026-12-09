@@ -10,7 +10,7 @@ pub fn map_file(_path: &std::path::Path) -> Option<&'static [u8]> {
     None
 }
 
-pub fn run_resident() -> Result<(), String> {
+pub fn run_resident(_capture: Option<super::CaptureKind>) -> Result<(), String> {
     Err("The tray/capture part of Blink only runs on Windows. Use --open <file> to try the editor.".into())
 }
 
@@ -61,7 +61,7 @@ pub fn print_screen_opens_snipping() -> bool {
 
 pub fn open_keyboard_settings() {}
 
-pub fn request_capture() -> bool {
+pub fn request_capture(_kind: super::CaptureKind) -> bool {
     false
 }
 
