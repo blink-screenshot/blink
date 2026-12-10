@@ -260,6 +260,8 @@ pub struct Toast {
     pub text: String,
     pub at: Instant,
     pub error: bool,
+    /// A saved file: the message offers to show it in its folder.
+    pub file: Option<PathBuf>,
 }
 
 /// Which color the eyedropper sets.
@@ -835,7 +837,7 @@ impl EditorApp {
     }
 
     pub fn toast(&mut self, text: impl Into<String>, error: bool) {
-        self.toast = Some(Toast { text: text.into(), at: Instant::now(), error });
+        self.toast = Some(Toast { text: text.into(), at: Instant::now(), error, file: None });
     }
 
     /// "Copied" shows on the Copy button.
@@ -920,10 +922,20 @@ impl EditorApp {
             Ok(()) => {
                 self.unsaved = false;
                 self.delivered = true;
-                self.toast(tf("Saved {0}", &[&path.display()]), false);
-                self.last_saved = Some(path);
+                self.toast = Some(Toast {
+                    text: tf("Saved {0}", &[&path.display()]),
+                    at: Instant::now(),
+                    error: false,
+                    file: Some(path.clone()),
+                });
                 if self.config.close_editor_after_save {
+                    // The message here is gone with the editor: the tray shows a notification
+                    // that opens the folder instead.
+                    crate::platform::notify_saved(&path);
+                    self.last_saved = Some(path);
                     self.close_now(ctx);
+                } else {
+                    self.last_saved = Some(path);
                 }
             }
             Err(e) => self.toast(e, true),
@@ -1547,7 +1559,9 @@ impl eframe::App for EditorApp {
             }
         }
         if let Some(t) = &self.toast {
-            if t.at.elapsed().as_secs_f32() > 4.0 {
+            // With a button in it, it stays a little longer.
+            let life = if t.file.is_some() { 7.0 } else { 4.0 };
+            if t.at.elapsed().as_secs_f32() > life {
                 self.toast = None;
             } else {
                 ctx.request_repaint_after(std::time::Duration::from_millis(250));

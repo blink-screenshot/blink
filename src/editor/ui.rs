@@ -1429,28 +1429,47 @@ fn status_divider(ui: &mut Ui) {
 /// Messages (copied, saved, errors) as a pill at the bottom center of the canvas.
 pub fn toast_overlay(app: &mut EditorApp, ctx: &egui::Context, area: Rect) {
     let Some(toast) = &app.toast else { return };
+    let life = if toast.file.is_some() { 7.0 } else { 4.0 };
     let age = toast.at.elapsed().as_secs_f32();
-    let alpha = if age > 3.4 { ((4.0 - age) / 0.6).clamp(0.0, 1.0) } else { 1.0 };
+    let alpha = if age > life - 0.6 { ((life - age) / 0.6).clamp(0.0, 1.0) } else { 1.0 };
     let (fill, fg) = if toast.error { (pal().error, Color32::WHITE) } else { (theme::INK, Color32::WHITE) };
+    let (text, error, file) = (toast.text.clone(), toast.error, toast.file.clone());
+    let mut hovered = false;
     egui::Area::new(egui::Id::unique("toast"))
         .order(egui::Order::Foreground)
         .anchor(Align2::CENTER_BOTTOM, vec2(0.0, -(ctx.content_rect().bottom() - area.bottom()) - 18.0))
-        .interactable(false)
+        .interactable(file.is_some())
         .show(ctx, |ui| {
-            egui::Frame::NONE
+            let frame = egui::Frame::NONE
                 .fill(fill.gamma_multiply(alpha))
-                .stroke(Stroke::new(1.0_f32, if toast.error { fill } else { ACCENT }.gamma_multiply(alpha)))
+                .stroke(Stroke::new(1.0_f32, if error { fill } else { ACCENT }.gamma_multiply(alpha)))
                 .corner_radius(CornerRadius::same(18))
                 .inner_margin(Margin::symmetric(16, 8))
                 .show(ui, |ui| {
                     ui.horizontal(|ui| {
-                        if !toast.error {
+                        if !error {
                             ui.label(RichText::new("\u{2714}").color(ACCENT.gamma_multiply(alpha)));
                         }
-                        ui.label(RichText::new(&toast.text).color(fg.gamma_multiply(alpha)));
+                        ui.label(RichText::new(&text).color(fg.gamma_multiply(alpha)));
+                        if let Some(file) = &file {
+                            let b = egui::Button::new(
+                                RichText::new(t("Show in folder")).color(ON_ACCENT.gamma_multiply(alpha)).strong(),
+                            )
+                            .fill(ACCENT.gamma_multiply(alpha));
+                            if ui.add(b).clicked() {
+                                crate::platform::show_in_folder(file);
+                            }
+                        }
                     });
                 });
+            hovered = frame.response.contains_pointer();
         });
+    // Not gone while the mouse is on it.
+    if hovered {
+        if let Some(toast) = &mut app.toast {
+            toast.at = std::time::Instant::now();
+        }
+    }
 }
 
 // ---- dialogs ---------------------------------------------------------------------------------

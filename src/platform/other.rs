@@ -64,6 +64,13 @@ pub fn open_keyboard_settings() {}
 /// Tells the tray a screenshot was saved: Windows only.
 pub fn notify_saved(_path: &std::path::Path) {}
 
+/// Opens the folder of `file`.
+pub fn show_in_folder(file: &std::path::Path) {
+    if let Some(dir) = file.parent() {
+        open_folder(dir);
+    }
+}
+
 /// Dragging a screenshot into another app: Windows only.
 pub fn drag_file(_img: &image::RgbaImage, _name: &str) -> Option<std::path::PathBuf> {
     None
