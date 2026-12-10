@@ -1,6 +1,7 @@
 //! Windows implementation (raw Win32).
 
 mod capture;
+mod drag;
 mod hdr;
 mod http;
 mod kbhook;
@@ -31,6 +32,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     SetWindowPos, ShowWindow, HWND_TOP, MB_ICONWARNING, MB_OK, SWP_NOSIZE, SWP_NOZORDER, SW_MAXIMIZE, SW_SHOWNORMAL,
 };
 
+pub use drag::{drag_file, drag_out_file};
 pub use http::http_get;
 pub use ocr::{ocr_engine, open_language_settings};
 pub use rec::{copy_files, export_gif, export_recording, open_video, record_test, run_recorder};
@@ -100,8 +102,8 @@ pub fn notify_resident_reload() {
     }
 }
 
-/// Asks the tray process to start a region capture. False when it is not running.
-pub fn request_capture() -> bool {
+/// Asks the tray process to start a capture. False when it is not running.
+pub fn request_capture(kind: super::CaptureKind) -> bool {
     let class = wide(RESIDENT_CLASS);
     let msg = wide(CAPTURE_MESSAGE);
     unsafe {
@@ -110,7 +112,11 @@ pub fn request_capture() -> bool {
             return false;
         }
         let id = RegisterWindowMessageW(msg.as_ptr());
-        PostMessageW(hwnd, id, 0, 0) != 0
+        // The overlay has to come to the front, from a process that is not the foreground one.
+        windows_sys::Win32::UI::WindowsAndMessaging::AllowSetForegroundWindow(
+            windows_sys::Win32::UI::WindowsAndMessaging::ASFW_ANY,
+        );
+        PostMessageW(hwnd, id, kind.code(), 0) != 0
     }
 }
 
@@ -297,6 +303,29 @@ pub fn place_pin_window(hwnd: isize, at: Option<(i32, i32)>, bar_px: i32) {
 
 /// `WM_COPYDATA` id of a pin request ("BlPn").
 pub(crate) const PIN_COPYDATA: usize = 0x426C_506E;
+/// `WM_COPYDATA` id of "a screenshot was saved here" ("BlSv"), from Save as on a notification.
+pub(crate) const SAVED_COPYDATA: usize = 0x426C_5376;
+
+/// Tells the tray that a screenshot was saved to `path`: it shows a notification that opens
+/// its folder when clicked. Nothing happens when the tray is not running.
+pub fn notify_saved(path: &Path) {
+    use windows_sys::Win32::System::DataExchange::COPYDATASTRUCT;
+    use windows_sys::Win32::UI::WindowsAndMessaging::{SendMessageW, WM_COPYDATA};
+    let class = wide(RESIDENT_CLASS);
+    let units: Vec<u16> = path.display().to_string().encode_utf16().collect();
+    unsafe {
+        let tray = FindWindowW(class.as_ptr(), std::ptr::null());
+        if tray.is_null() {
+            return;
+        }
+        let cds = COPYDATASTRUCT {
+            dwData: SAVED_COPYDATA,
+            cbData: (units.len() * 2) as u32,
+            lpData: units.as_ptr() as *mut std::ffi::c_void,
+        };
+        SendMessageW(tray, WM_COPYDATA, 0, &cds as *const COPYDATASTRUCT as isize);
+    }
+}
 
 /// Asks the tray to pin the screenshot in a raw file (it deletes the file): it shows pins
 /// itself, at once. False when the tray is not running; the file is then left alone.
@@ -393,7 +422,14 @@ pub(crate) fn open_url(url: &str) {
 /// folder, so instead the newest file is selected, which also scrolls it into view.
 pub fn open_folder_newest(dir: &Path) {
     let Some(file) = crate::naming::newest_file(dir) else { return open_folder(dir) };
-    let dir = dir.to_path_buf();
+    show_in_folder(&file);
+}
+
+/// Opens the folder of `file` in Explorer with the file selected (just the folder if that
+/// does not work, for example when the file was moved since).
+pub fn show_in_folder(file: &Path) {
+    let Some(dir) = file.parent().map(Path::to_path_buf) else { return };
+    let file = file.to_path_buf();
     // Shell calls need COM: on a thread of their own, so the caller's thread is not touched.
     std::thread::spawn(move || {
         use windows_sys::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_APARTMENTTHREADED};

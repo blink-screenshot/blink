@@ -2,6 +2,44 @@
 
 All notable changes to Blink, per version. Every version is on [GitHub](https://github.com/blink-screenshot/blink/releases) with its installer; the release notes are taken from this file.
 
+## [1.8.0] - 2026-12-10
+
+### New features
+
+- **Start a capture from the command line.** `Blink --capture` opens the capture overlay, so a script, a launcher or a key on a macro keyboard can start a screenshot. Add `window`, `screen`, `screens`, `scrolling`, `text`, `record` or `last` for the other kinds of capture (`record` again stops the recording). When Blink is already running it captures at once; otherwise Blink starts and then captures. Suggested by @lollita in #33.
+- **Drag a screenshot straight into another app.** Drag the *Copy* button in the editor into a chat, a mail, a document or a folder, and the screenshot lands there as a PNG file. On a pinned screenshot, hold `Ctrl` and drag the image. The other way round works too: drop an image file on the editor, or paste a picture with `Ctrl+V`, and it becomes an object you can move and resize on top of the screenshot.
+- **Copy and close in one go.** `Ctrl+Enter` in the editor copies the screenshot and closes the editor: the quickest way out after drawing one arrow. `Ctrl+D` duplicates the selected annotation (a numbered step counts on), and `Ctrl+F` finds private info. When Blink has spotted e-mail addresses, phone numbers or other private info, the status bar says so, and a click shows what to hide.
+- **A preview in the notification.** The notification after a capture shows a thumbnail of the screenshot, and a *Copy* button when it was not copied yet.
+- **Pick a color from the screen.** The magnifier in the capture overlay shows the color under the mouse as a hex code, with a reminder that `C` copies it.
+- **Find a saved screenshot in one click.** When Blink tells you a screenshot was saved (right after the capture, or after *Save* or *Save as* on the notification), click the notification and its folder opens with the file selected. *Save as* on the notification now also confirms where it saved. In the editor, the message after saving has a *Show in folder* button; when the editor closes after saving, the notification takes over. After a capture that was saved straight away, *Edit* on the notification still opens the editor.
+- **Minimize and maximize a pin.** A pinned screenshot has minimize and maximize buttons next to close. Maximized, it fills the screen without covering the taskbar.
+- **Start with the last background and mockup.** Turn on *Start with the last background and mockup* in Settings > Editor, and a new screenshot opens with the background or device mockup on when the last one had it.
+- **Choose how you work on the first start.** The welcome window asks what should happen after a capture: edit first, copy right away, or ask each time.
+
+### Improvements
+
+- **Screenshots go to the clipboard straight away.** New installs copy every capture to the clipboard, like `Win+Shift+S`, also when the editor opens. Your existing setting stays as it was.
+- **Click the tray icon to capture.** A left click on Blink's icon in the taskbar corner now starts a region capture; the right button opens the menu. Prefer the old way? Turn off *Click the tray icon to capture a region* in Settings > General.
+- **Esc closes the editor without asking once the screenshot is safe.** After you copied or saved it, `Esc` simply closes. Annotations you have not copied or saved are still asked about.
+- **The editor opens at 100%.** A screenshot that nearly fits is shown at its real size instead of slightly shrunk and blurry, and the window makes room for the whole toolbar on one row. When you open the background panel, the window grows instead of squeezing the screenshot.
+- **A calmer editor.** Tool buttons line up at the same height, with or without labels. The settings bar under the toolbar wraps onto a second row instead of cutting options off, groups are no longer boxed in, and numbers show without decimals. The screenshot gets a thin outline so a white image stands out from the background, and the background panel folds away from its own header.
+- **Mockups no longer crop your screenshot.** With *Auto*, the new default, a screenshot fills the device screen unless that would cut off more than a sliver; then it is shown whole.
+- **Settings save themselves.** Every change applies right away, so the *Save* button is gone. *Restore defaults* asks first, and the pages have icons. *After capture* is one clear choice (open in editor, pin, only copy or save, or ask each time) with copy and save as extras on top. The explanations behind the **i** buttons are shorter.
+- **The ask menu after a capture** puts your usual choice on top, in bold, so `Enter` takes it, and has *Save as...* too.
+- **One name per capture mode.** The tray menu, the capture bar and Settings all say *Region / window*, *This screen*, *Scrolling*, *Text* and *Record*. The capture bar is pink for every mode except recording, which stays red, shows `W` for region, and lists `Shift` (adjust) and `L` (last area). On narrower screens it shows only the active mode's name.
+- **Saving a recording no longer looks like recording.** The bar shows a progress line and a check mark instead of a red dot. The zoom level on a pin looks like a button, like the opacity next to it.
+- **No more restart after fixing Print Screen.** When you switch off the Windows setting that gives Print Screen to the Snipping Tool, Blink takes the key over straight away.
+- **Sharper text in the editor, settings and other windows.** Text is drawn with font hinting now, which makes it crisper, most of all at 125% and 150% scaling. Letters and words are also spaced more evenly. It is still not Windows' own ClearType, which these windows cannot use, but it comes closer. Reported by @silverwings15 in #36.
+- **Even spacing in explanations.** The text that opens when you click an **i** in Settings no longer stretches the spaces between words to fill each line. Reported by @silverwings15 in #36.
+- **Square checkboxes, and a pipette to pick a color.** Checkboxes are small squares with rounded corners now instead of circles. *Pick from screenshot* in the custom color picker shows the same pipette as the eyedropper button next to the colors, instead of a drop.
+- **Softer arrows and more room.** The arrows of drop-down lists and of the version list in *What's new* have rounded corners like the other icons, and checkboxes, radio buttons and the Settings menu leave a little more space between icon and text. The icons and names in the Settings menu line up, and the **i** buttons and the *Text* and *Step* tool icons sit exactly in the middle.
+- **Tidier release notes.** *What's new* shows the lead of each item in bold and no longer shows stray `*` marks.
+
+### Bug fixes
+
+- **A clear message when the editor cannot start.** On computers without OpenGL 2.0 (often virtual machines and remote desktops) Blink now says so, and puts the screenshot on the clipboard so it is not lost.
+- **The "i" sits in the middle of its circle.** The letter on the info buttons in Settings was a little too low or off to the side. Reported by @silverwings15 in #36.
+
 ## [1.7.1] - 2026-12-04
 
 ### Bug fixes

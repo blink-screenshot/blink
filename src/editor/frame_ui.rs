@@ -8,16 +8,20 @@ use eframe::egui::{
     self, vec2, Color32, CornerRadius, FontFamily, Margin, Rect, RichText, Sense, Stroke, StrokeKind, Ui,
 };
 
-pub fn panel(app: &mut EditorApp, ctx: &egui::Context) {
+/// Width of the open side panel (points).
+pub const PANEL_WIDTH: f32 = 316.0;
+
+pub fn panel(app: &mut EditorApp, ui: &mut egui::Ui) {
+    let ctx = &ui.ctx().clone();
     let before = app.frame.clone();
     if app.panel_collapsed {
         // Folded away: a slim strip to bring it back.
-        egui::SidePanel::right("frame_folded")
+        egui::Panel::right("frame_folded")
             .resizable(false)
-            .exact_width(34.0)
+            .exact_size(34.0)
             .show_separator_line(false)
             .frame(egui::Frame::NONE.fill(pal().panel).inner_margin(Margin::symmetric(4, 10)))
-            .show(ctx, |ui| {
+            .show(ui, |ui| {
                 if ui
                     .add(egui::Button::new("\u{2039}").min_size(vec2(26.0, 26.0)))
                     .on_hover_text(t("Show the background / mockup panel (Ctrl+B)"))
@@ -28,23 +32,12 @@ pub fn panel(app: &mut EditorApp, ctx: &egui::Context) {
             });
         return;
     }
-    egui::SidePanel::right("frame")
+    egui::Panel::right("frame")
         .resizable(false)
-        .exact_width(316.0)
+        .exact_size(PANEL_WIDTH)
         .show_separator_line(false)
         .frame(egui::Frame::NONE.fill(pal().panel).inner_margin(Margin::symmetric(8, 8)))
-        .show(ctx, |ui| {
-            ui.horizontal(|ui| {
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui
-                        .add(egui::Button::new("\u{203A}").min_size(vec2(26.0, 22.0)))
-                        .on_hover_text(t("Hide this panel (Ctrl+B)"))
-                        .clicked()
-                    {
-                        app.panel_collapsed = true;
-                    }
-                });
-            });
+        .show(ui, |ui| {
             egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
                 ui.spacing_mut().slider_width = 150.0;
                 card(ui, |ui| background_section(app, ctx, ui));
@@ -54,7 +47,7 @@ pub fn panel(app: &mut EditorApp, ctx: &egui::Context) {
                 let fixed = app.frame.aspect.fixed_size().filter(|_| app.frame.background_on);
                 if let Some(l) = app.frame_layout() {
                     let (w, h) = fixed.unwrap_or((l.size.x as u32, l.size.y as u32));
-                    ui.label(RichText::new(tf("Output: {0} x {1} px", &[&w, &h])).color(pal().muted).small());
+                    ui.label(RichText::new(tf("Output: {0} \u{d7} {1} px", &[&w, &h])).color(pal().muted).small());
                 }
                 ui.label(
                     RichText::new(t("Copy and Save include the frame. Options are remembered for next time."))
@@ -87,10 +80,21 @@ fn card(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
         });
 }
 
-fn header(ui: &mut Ui, title: &str, on: &mut bool) {
+/// A section's title with its switch; `hide`: the panel's fold button, in the first section's
+/// title row instead of a row of its own.
+fn header(ui: &mut Ui, title: &str, on: &mut bool, hide: Option<&mut bool>) {
     ui.horizontal(|ui| {
         ui.label(RichText::new(title).family(FontFamily::Name("ui_semibold".into())).size(15.0).color(pal().text));
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            if let Some(collapsed) = hide {
+                if ui
+                    .add(egui::Button::new("\u{203A}").min_size(vec2(22.0, 20.0)))
+                    .on_hover_text(t("Hide this panel (Ctrl+B)"))
+                    .clicked()
+                {
+                    *collapsed = true;
+                }
+            }
             toggle_switch(ui, on);
         });
     });
@@ -105,7 +109,7 @@ fn toggle_switch(ui: &mut Ui, on: &mut bool) -> egui::Response {
     }
     let t = ui.ctx().animate_bool(resp.id, *on);
     let bg = pal().control_strong.lerp_to_gamma(ui::ACCENT, t);
-    resp.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::Checkbox, true, *on, ""));
+    resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, true, *on, ""));
     ui.painter().rect_filled(rect, 9.0, bg);
     let x = egui::lerp(rect.left() + 9.0..=rect.right() - 9.0, t);
     // The knob turns to ink on the pink of an active switch.
@@ -167,7 +171,7 @@ fn swatch_frame(ui: &mut Ui, selected: bool, tip: &str, paint: impl FnOnce(&egui
 }
 
 fn background_section(app: &mut EditorApp, ctx: &egui::Context, ui: &mut Ui) {
-    header(ui, t("Background"), &mut app.frame.background_on);
+    header(ui, t("Background"), &mut app.frame.background_on, Some(&mut app.panel_collapsed));
     if !app.frame.background_on {
         ui.label(
             RichText::new(t("Puts the screenshot on a background with rounded corners.")).color(pal().muted).small(),
@@ -230,12 +234,12 @@ fn background_section(app: &mut EditorApp, ctx: &egui::Context, ui: &mut Ui) {
     let f = &mut app.frame;
     row_label(ui, t("Padding (how much background shows)"));
     let mut pct = f.padding * 100.0;
-    if ui.add(egui::Slider::new(&mut pct, 0.0..=50.0).step_by(1.0).suffix(" %")).changed() {
+    if ui.add(egui::Slider::new(&mut pct, 0.0..=50.0).step_by(1.0).fixed_decimals(0).suffix("%")).changed() {
         f.padding = pct / 100.0;
     }
     if !f.mockup_on {
         row_label(ui, t("Corner radius"));
-        ui.add(egui::Slider::new(&mut f.radius, 0.0..=80.0).step_by(1.0).suffix(" px"));
+        ui.add(egui::Slider::new(&mut f.radius, 0.0..=80.0).step_by(1.0).fixed_decimals(0).suffix(" px"));
     }
     shadow_slider(ui, f);
     ui.add_space(4.0);
@@ -253,29 +257,33 @@ fn background_section(app: &mut EditorApp, ctx: &egui::Context, ui: &mut Ui) {
     };
     let current =
         if f.aspect.fixed_size().is_some() { label(f.aspect) } else { t("None (use the shape above)").to_string() };
-    egui::ComboBox::from_id_salt("size_preset").width(260.0).selected_text(current).show_ui(ui, |ui| {
-        let mut none = f.aspect.fixed_size().is_none();
-        if ui.selectable_label(none, t("None (use the shape above)")).clicked() && !none {
-            f.aspect = Aspect::Auto;
-            none = true;
-        }
-        let _ = none;
-        for a in Aspect::SIZES {
-            ui.selectable_value(&mut f.aspect, a, label(a));
-        }
-    });
+    egui::ComboBox::from_id_salt("size_preset")
+        .icon(crate::editor::combo_icon)
+        .width(260.0)
+        .selected_text(current)
+        .show_ui(ui, |ui| {
+            let mut none = f.aspect.fixed_size().is_none();
+            if ui.selectable_label(none, t("None (use the shape above)")).clicked() && !none {
+                f.aspect = Aspect::Auto;
+                none = true;
+            }
+            let _ = none;
+            for a in Aspect::SIZES {
+                ui.selectable_value(&mut f.aspect, a, label(a));
+            }
+        });
 }
 
 fn shadow_slider(ui: &mut Ui, f: &mut frame::FrameSettings) {
     row_label(ui, t("Shadow"));
     let mut pct = f.shadow * 100.0;
-    if ui.add(egui::Slider::new(&mut pct, 0.0..=100.0).step_by(5.0).suffix(" %")).changed() {
+    if ui.add(egui::Slider::new(&mut pct, 0.0..=100.0).step_by(5.0).fixed_decimals(0).suffix("%")).changed() {
         f.shadow = pct / 100.0;
     }
 }
 
 fn mockup_section(app: &mut EditorApp, ui: &mut Ui) {
-    header(ui, t("Device mockup"), &mut app.frame.mockup_on);
+    header(ui, t("Device mockup"), &mut app.frame.mockup_on, None);
     if !app.frame.mockup_on {
         ui.label(
             RichText::new(t("Shows the screenshot on a phone, tablet, laptop, monitor or in a browser window."))
@@ -295,18 +303,23 @@ fn mockup_section(app: &mut EditorApp, ui: &mut Ui) {
         None => tf("Auto: {0}", &[&auto.display_name()]),
         Some(_) => current.display_name().to_string(),
     };
-    egui::ComboBox::from_id_salt("device").width(260.0).height(420.0).selected_text(selected_text).show_ui(ui, |ui| {
-        ui.selectable_value(&mut f.device, None, tf("Auto (best match: {0})", &[&auto.display_name()]));
-        let mut group: Option<Group> = None;
-        for d in DEVICES {
-            if group != Some(d.group) {
-                group = Some(d.group);
-                ui.add_space(4.0);
-                ui.label(RichText::new(t(d.group.name())).color(pal().muted).small());
+    egui::ComboBox::from_id_salt("device")
+        .icon(crate::editor::combo_icon)
+        .width(260.0)
+        .height(420.0)
+        .selected_text(selected_text)
+        .show_ui(ui, |ui| {
+            ui.selectable_value(&mut f.device, None, tf("Auto (best match: {0})", &[&auto.display_name()]));
+            let mut group: Option<Group> = None;
+            for d in DEVICES {
+                if group != Some(d.group) {
+                    group = Some(d.group);
+                    ui.add_space(4.0);
+                    ui.label(RichText::new(t(d.group.name())).color(pal().muted).small());
+                }
+                ui.selectable_value(&mut f.device, Some(d.id.to_string()), d.label());
             }
-            ui.selectable_value(&mut f.device, Some(d.id.to_string()), d.label());
-        }
-    });
+        });
 
     if current.rotatable {
         row_label(ui, t("Orientation"));
@@ -324,6 +337,8 @@ fn mockup_section(app: &mut EditorApp, ui: &mut Ui) {
     if !current.flexible() {
         row_label(ui, t("Screenshot in the screen"));
         ui.horizontal(|ui| {
+            ui.selectable_value(&mut f.fit, Fit::Auto, t("Auto"))
+                .on_hover_text(t("Fill the screen, unless that would crop more than a sliver: then show it whole"));
             ui.selectable_value(&mut f.fit, Fit::Fill, t("Fill"))
                 .on_hover_text(t("Fill the screen edge to edge, cropping a little if the shape differs"));
             ui.selectable_value(&mut f.fit, Fit::Fit, t("Fit"))
@@ -338,9 +353,15 @@ fn mockup_section(app: &mut EditorApp, ui: &mut Ui) {
                     if vertical { [t("Top"), t("Center"), t("Bottom")] } else { [t("Left"), t("Center"), t("Right")] };
                 ui.horizontal(|ui| {
                     ui.label(
-                        RichText::new(if f.fit == Fit::Fill { t("Keep") } else { t("Place") })
-                            .color(pal().muted)
-                            .small(),
+                        RichText::new(
+                            if l.shot.width() > l.clip.width() + 0.5 || l.shot.height() > l.clip.height() + 0.5 {
+                                t("Keep")
+                            } else {
+                                t("Place")
+                            },
+                        )
+                        .color(pal().muted)
+                        .small(),
                     );
                     for (a, n) in [Align::Start, Align::Center, Align::End].into_iter().zip(names) {
                         ui.selectable_value(&mut f.align, a, n);
@@ -349,7 +370,7 @@ fn mockup_section(app: &mut EditorApp, ui: &mut Ui) {
                 let shot = l.shot.width() * l.shot.height();
                 let vis = l.shot.intersect(l.clip);
                 let lost = 1.0 - vis.width() * vis.height() / shot.max(1.0);
-                let note = if f.fit == Fit::Fill {
+                let note = if lost > 0.001 {
                     tf("{0}% of the screenshot is cropped to fill the screen.", &[&format!("{:.0}", lost * 100.0)])
                 } else {
                     t("Black bars fill the rest of the screen.").to_string()
@@ -359,7 +380,7 @@ fn mockup_section(app: &mut EditorApp, ui: &mut Ui) {
             let (rw, rh) = if rotated { (current.res.1, current.res.0) } else { current.res };
             ui.label(
                 RichText::new(tf(
-                    "Screen {0} x {1}  ·  screenshot {2} x {3}",
+                    "Screen {0} \u{d7} {1}  ·  screenshot {2} \u{d7} {3}",
                     &[&rw, &rh, &format!("{iw:.0}"), &format!("{ih:.0}")],
                 ))
                 .color(pal().muted)

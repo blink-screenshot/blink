@@ -234,11 +234,11 @@ impl PinApp {
     fn bar(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, zoom: f32) {
         let rect = ui.max_rect();
         // Dragging the empty part of the bar moves the window.
-        let drag = ui.interact(rect, ui.id().with("bar_drag"), Sense::click_and_drag());
+        let drag = ui.interact(rect, ui.scope_id().with("bar_drag"), Sense::click_and_drag());
         if drag.drag_started() {
             ctx.send_viewport_cmd(egui::ViewportCommand::StartDrag);
         }
-        ui.allocate_new_ui(egui::UiBuilder::new().max_rect(rect.shrink2(vec2(8.0, 4.0))), |ui| {
+        ui.scope_builder(egui::UiBuilder::new().max_rect(rect.shrink2(vec2(8.0, 4.0))), |ui| {
             ui.horizontal_centered(|ui| {
                 ui.spacing_mut().item_spacing.x = 8.0;
                 let mut on = self.prefs.on_top;
@@ -274,6 +274,7 @@ impl PinApp {
                     }
                     if cfg!(windows) {
                         egui::ComboBox::from_id_salt("opacity")
+                            .icon(crate::editor::combo_icon)
                             .width(58.0)
                             .selected_text(format!("{}%", self.opacity))
                             .show_ui(ui, |ui| {
@@ -310,7 +311,15 @@ impl PinApp {
                 cmd && i.key_pressed(egui::Key::E),
                 cmd && i.key_pressed(egui::Key::T),
                 cmd && i.key_pressed(egui::Key::Num0),
-                if cmd { i.raw_scroll_delta.y } else { 0.0 },
+                if cmd {
+                    // The wheel notches themselves: a smoothed delta comes in over several frames.
+                    i.events
+                        .iter()
+                        .map(|e| if let egui::Event::MouseWheel { delta, .. } = e { delta.y } else { 0.0 })
+                        .sum()
+                } else {
+                    0.0
+                },
             )
         });
         // Ctrl+C arrives as a Copy event in egui, not always as a key.
@@ -346,8 +355,9 @@ impl eframe::App for PinApp {
         pal().canvas.to_normalized_gamma_f32()
     }
 
-    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
-        let screen = ctx.screen_rect();
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        let ctx = &ui.ctx().clone();
+        let screen = ctx.content_rect();
         let bar = bar_height(ctx.pixels_per_point());
         let area = Rect::from_min_max(pos2(screen.left(), screen.top() + bar), screen.max);
         let shown = self.image_rect(area, ctx.pixels_per_point());
@@ -355,14 +365,14 @@ impl eframe::App for PinApp {
         self.keys(ctx, zoom);
         let focused = ctx.input(|i| i.focused);
 
-        egui::TopBottomPanel::top("pin_bar")
-            .exact_height(bar)
+        egui::Panel::top("pin_bar")
+            .exact_size(bar)
             .frame(egui::Frame::NONE.fill(pal().panel))
             .show_separator_line(false)
-            .show(ctx, |ui| self.bar(ui, ctx, zoom));
+            .show(ui, |ui| self.bar(ui, ctx, zoom));
 
-        egui::CentralPanel::default().frame(egui::Frame::NONE.fill(pal().canvas)).show(ctx, |ui| {
-            let r = ui.interact(area, ui.id().with("pin_image"), Sense::click_and_drag());
+        egui::CentralPanel::default().frame(egui::Frame::NONE.fill(pal().canvas)).show(ui, |ui| {
+            let r = ui.interact(area, ui.scope_id().with("pin_image"), Sense::click_and_drag());
             ui.painter().image(
                 self.tex.id(),
                 shown,
@@ -378,15 +388,15 @@ impl eframe::App for PinApp {
             r.context_menu(|ui| {
                 if ui.button(t("Copy")).clicked() {
                     self.copy();
-                    ui.close_menu();
+                    ui.close();
                 }
                 if ui.button(t("Save as...")).clicked() {
-                    ui.close_menu();
+                    ui.close();
                     self.save_as();
                 }
                 if ui.button(t("Open in editor")).clicked() {
                     self.edit();
-                    ui.close_menu();
+                    ui.close();
                 }
                 ui.separator();
                 let mut on = self.prefs.on_top;
@@ -395,7 +405,7 @@ impl eframe::App for PinApp {
                 }
                 if ui.button(t("Actual size (100%)")).clicked() {
                     self.zoom_to(ctx, 1.0);
-                    ui.close_menu();
+                    ui.close();
                 }
                 ui.separator();
                 if ui.button(t("Close")).clicked() {
@@ -405,7 +415,7 @@ impl eframe::App for PinApp {
 
             // The resize grip in the bottom right corner.
             let grip = Rect::from_min_max(screen.max - vec2(16.0, 16.0), screen.max);
-            let g = ui.interact(grip, ui.id().with("grip"), Sense::drag());
+            let g = ui.interact(grip, ui.scope_id().with("grip"), Sense::drag());
             if g.hovered() || g.dragged() {
                 ctx.set_cursor_icon(egui::CursorIcon::ResizeSouthEast);
             }
@@ -427,7 +437,7 @@ impl eframe::App for PinApp {
                 self.toast = None;
             } else {
                 let color = if *error { pal().error } else { pal().text };
-                egui::Area::new(egui::Id::new("pin_toast"))
+                egui::Area::new(egui::Id::unique("pin_toast"))
                     .order(egui::Order::Foreground)
                     .fixed_pos(pos2(screen.center().x, screen.bottom() - 12.0))
                     .pivot(egui::Align2::CENTER_BOTTOM)
@@ -447,7 +457,7 @@ impl eframe::App for PinApp {
         // A thin edge, so the pin never looks like part of the screen below it: the accent
         // while it has the focus.
         let edge = if focused { theme::ACCENT } else { pal().border };
-        ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::new("pin_edge"))).rect_stroke(
+        ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::unique("pin_edge"))).rect_stroke(
             screen.shrink(0.5),
             CornerRadius::ZERO,
             Stroke::new(1.0_f32, edge),

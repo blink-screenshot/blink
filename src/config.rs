@@ -127,11 +127,11 @@ impl Hotkeys {
     pub fn list(&self) -> [(&'static str, &'static str, Hotkey); 8] {
         [
             ("region", crate::i18n::t("Region / window"), self.region),
-            ("fullscreen", crate::i18n::t("Full screen"), self.fullscreen),
+            ("fullscreen", crate::i18n::t("This screen"), self.fullscreen),
             ("active_window", crate::i18n::t("Active window"), self.active_window),
-            ("scrolling", crate::i18n::t("Scrolling page"), self.scrolling),
-            ("text", crate::i18n::t("Copy text from the screen"), self.text),
-            ("record", crate::i18n::t("Record the screen"), self.record),
+            ("scrolling", crate::i18n::t("Scrolling"), self.scrolling),
+            ("text", crate::i18n::t("Text"), self.text),
+            ("record", crate::i18n::t("Record"), self.record),
             ("repeat", crate::i18n::t("Repeat last capture"), self.repeat),
             ("picker", crate::i18n::t("Capture menu"), self.picker),
         ]
@@ -369,6 +369,9 @@ pub struct Config {
     /// adjust it, and capture on a click inside it or Enter. Shift on letting go does the
     /// opposite of this setting, for one capture.
     pub adjust_selection: bool,
+    /// A left click on the tray icon starts a region capture (the right button opens the
+    /// menu); off: both buttons open the menu.
+    pub tray_click_captures: bool,
     pub close_editor_after_copy: bool,
     pub close_editor_after_save: bool,
     /// Milliseconds to wait for a page to settle after each scroll step.
@@ -387,8 +390,10 @@ pub struct Config {
     pub language: crate::i18n::Language,
     pub theme: ThemeChoice,
     pub preview_quality: PreviewQuality,
-    /// Esc in the editor asks before closing it.
+    /// Esc in the editor asks before closing it, when the screenshot was not copied or saved.
     pub confirm_escape_close: bool,
+    /// The editor starts with the background and mockup on when they were on last time.
+    pub remember_frame: bool,
     /// Text labels under the editor's tool icons.
     pub show_tool_labels: bool,
     /// How many screenshots the tray menu's History keeps (0 = off).
@@ -411,7 +416,9 @@ impl Default for Config {
             hotkeys: Hotkeys::default(),
             after_capture_ask: false,
             after_capture_open_editor: true,
-            after_capture_copy: false,
+            // Like Windows' own Win+Shift+S: a capture can be pasted at once, also while the
+            // editor opens. Only new installs: a saved config keeps its choice.
+            after_capture_copy: true,
             after_capture_save: false,
             after_capture_pin: false,
             output_dir: pictures.join("Blink"),
@@ -421,6 +428,7 @@ impl Default for Config {
             start_with_windows: true,
             show_magnifier: true,
             adjust_selection: false,
+            tray_click_captures: true,
             close_editor_after_copy: false,
             close_editor_after_save: false,
             scroll_delay_ms: 120,
@@ -432,7 +440,10 @@ impl Default for Config {
             language: crate::i18n::Language::English,
             theme: ThemeChoice::Dark,
             preview_quality: PreviewQuality::Balanced,
-            confirm_escape_close: true,
+            // Esc never loses anything that matters: drawn annotations still ask, and the
+            // capture is in History.
+            confirm_escape_close: false,
+            remember_frame: false,
             show_tool_labels: false,
             history_size: 10,
             history_max_age_hours: 24,

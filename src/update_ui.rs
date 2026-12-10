@@ -154,22 +154,62 @@ fn mb(b: u64) -> String {
     format!("{:.1} MB", b as f64 / 1_048_576.0)
 }
 
-/// Release notes are Markdown (from CHANGELOG.md): shows headings and bullets, without the markup.
+/// Release notes are Markdown (from CHANGELOG.md): shows headings and bullets, without the
+/// markup. **Bold** stays bold, so each item's lead stands out; *italic* and `code` show as
+/// plain text.
 pub(crate) fn release_notes(ui: &mut egui::Ui, notes: &str) {
     for line in notes.lines() {
-        let line = line.trim_end().replace("**", "").replace('`', "");
+        let line = line.trim_end();
         if let Some(h) = line.strip_prefix("### ").or_else(|| line.strip_prefix("## ")) {
             ui.add_space(4.0);
             ui.label(RichText::new(h).family(egui::FontFamily::Name("ui_semibold".into())).color(pal().text));
         } else if let Some(item) = line.strip_prefix("- ").or_else(|| line.strip_prefix("* ")) {
             ui.horizontal_top(|ui| {
                 ui.label("\u{2022}");
-                ui.add(egui::Label::new(item).wrap());
+                ui.add(egui::Label::new(inline_job(ui, item)).wrap());
             });
         } else if !line.trim().is_empty() {
-            ui.add(egui::Label::new(line).wrap());
+            ui.add(egui::Label::new(inline_job(ui, line)).wrap());
         }
     }
+}
+
+/// The text of a Markdown line in runs, each `true` when bold, without the markup.
+fn inline_runs(text: &str) -> Vec<(String, bool)> {
+    let mut runs: Vec<(String, bool)> = Vec::new();
+    let mut bold = false;
+    let mut cur = String::new();
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            '*' if chars.peek() == Some(&'*') => {
+                chars.next();
+                if !cur.is_empty() {
+                    runs.push((std::mem::take(&mut cur), bold));
+                }
+                bold = !bold;
+            }
+            // Italic and code marks: dropped. A lone star between spaces is kept.
+            '*' | '`' if !(c == '*' && cur.ends_with(' ') && chars.peek() == Some(&' ')) => {}
+            c => cur.push(c),
+        }
+    }
+    if !cur.is_empty() {
+        runs.push((cur, bold));
+    }
+    runs
+}
+
+fn inline_job(ui: &egui::Ui, text: &str) -> egui::text::LayoutJob {
+    let body = egui::TextStyle::Body.resolve(ui.style());
+    let semibold = egui::FontId::new(body.size, egui::FontFamily::Name("ui_semibold".into()));
+    let mut job = egui::text::LayoutJob::default();
+    for (run, bold) in inline_runs(text) {
+        let font = if bold { semibold.clone() } else { body.clone() };
+        let color = if bold { pal().text } else { ui.visuals().text_color() };
+        job.append(&run, 0.0, egui::TextFormat::simple(font, color));
+    }
+    job
 }
 
 fn heading(ui: &mut egui::Ui, text: &str) {
@@ -190,7 +230,8 @@ fn running_installed_copy() -> bool {
 }
 
 impl eframe::App for UpdateApp {
-    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        let ctx = &ui.ctx().clone();
         self.receive();
         let want = match &self.state {
             State::Available(r) if !r.notes.is_empty() => egui::vec2(560.0, 460.0),
@@ -206,7 +247,7 @@ impl eframe::App for UpdateApp {
         let mut action: Option<Box<dyn FnOnce(&mut Self)>> = None;
         egui::CentralPanel::default()
             .frame(egui::Frame::NONE.fill(pal().panel_raised).inner_margin(egui::Margin::same(20)))
-            .show(ctx, |ui| match &self.state {
+            .show(ui, |ui| match &self.state {
                 State::Checking => {
                     heading(ui, t("Checking for updates"));
                     ui.horizontal(|ui| {
@@ -319,5 +360,20 @@ impl eframe::App for UpdateApp {
         if let Some(a) = action {
             a(self);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::inline_runs;
+
+    #[test]
+    fn markdown_marks_are_removed_and_bold_is_kept() {
+        let runs = inline_runs("**Drag it.** Drag the *Copy* button, or press `Ctrl+C`.");
+        assert_eq!(
+            runs,
+            vec![("Drag it.".to_string(), true), (" Drag the Copy button, or press Ctrl+C.".to_string(), false)]
+        );
+        assert_eq!(inline_runs("2 * 3"), vec![("2 * 3".to_string(), false)]);
     }
 }

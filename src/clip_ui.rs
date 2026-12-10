@@ -449,7 +449,8 @@ fn semibold(text: &str, size: f32) -> RichText {
 }
 
 impl eframe::App for ClipApp {
-    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        let ctx = &ui.ctx().clone();
         self.poll_export();
         // The newest decoded frame.
         while let Ok((_, img)) = self.player.rx.try_recv() {
@@ -473,9 +474,9 @@ impl eframe::App for ClipApp {
         }
         self.request();
 
-        egui::TopBottomPanel::bottom("controls")
+        egui::Panel::bottom("controls")
             .frame(egui::Frame::NONE.fill(pal().panel).inner_margin(egui::Margin::symmetric(16, 12)))
-            .show(ctx, |ui| {
+            .show(ui, |ui| {
                 ui.horizontal(|ui| {
                     let label = if self.playing.is_some() { t("Pause") } else { t("Play") };
                     if ui.add(egui::Button::new(semibold(label, 14.0)).min_size(vec2(76.0, 30.0))).clicked() {
@@ -591,7 +592,7 @@ impl eframe::App for ClipApp {
 
         egui::CentralPanel::default()
             .frame(egui::Frame::NONE.fill(pal().canvas).inner_margin(egui::Margin::same(12)))
-            .show(ctx, |ui| {
+            .show(ui, |ui| {
                 let avail = ui.available_size();
                 match self.tex.clone() {
                     Some(tex) => {

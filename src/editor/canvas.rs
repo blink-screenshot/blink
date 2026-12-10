@@ -33,11 +33,16 @@ impl View {
     }
 }
 
-pub fn show(app: &mut EditorApp, ctx: &egui::Context) {
-    egui::CentralPanel::default().frame(egui::Frame::NONE.fill(theme::pal().canvas)).show(ctx, |ui| {
+/// Key of the canvas size of the last frame (points), for the editor's starting zoom.
+pub const CANVAS_SIZE: &str = "canvas_size";
+
+pub fn show(app: &mut EditorApp, ui: &mut egui::Ui) {
+    let ctx = &ui.ctx().clone();
+    egui::CentralPanel::default().frame(egui::Frame::NONE.fill(theme::pal().canvas)).show(ui, |ui| {
         let avail = ui.available_rect_before_wrap();
         let (resp, painter) = ui.allocate_painter(avail.size(), Sense::click_and_drag());
         let canvas = resp.rect;
+        ctx.data_mut(|d| d.insert_temp(egui::Id::unique(CANVAS_SIZE), canvas.size()));
         let ppp = ctx.pixels_per_point();
         let view_rect = app.view_rect();
         // The "document" is what gets exported: the framed output, or the (cropped) image.
@@ -88,7 +93,15 @@ pub fn show(app: &mut EditorApp, ctx: &egui::Context) {
                 painter.image(tex, doc_screen, Rect::from_min_max(Pos2::ZERO, pos2(1.0, 1.0)), Color32::WHITE);
             }
             _ => {
-                painter.rect_filled(img_screen.expand(1.0), 0.0, Color32::from_black_alpha(90));
+                // A soft shadow, and a hairline: on the near-black canvas the shadow alone
+                // vanishes, and a dark screenshot (an IDE, a terminal) would have no edge.
+                painter.rect_filled(img_screen.expand(3.0), 3.0, Color32::from_black_alpha(60));
+                painter.rect_stroke(
+                    img_screen.expand(0.5),
+                    0.0,
+                    egui::Stroke::new(1.0_f32, theme::pal().border),
+                    egui::StrokeKind::Outside,
+                );
                 for t in &app.tiles {
                     let part = t.rect.intersect(view_rect);
                     if !part.is_positive() {
@@ -327,7 +340,7 @@ fn hit_test(app: &EditorApp, p: Pos2, zoom: f32) -> Option<u64> {
 fn checkerboard(app: &mut EditorApp, ctx: &egui::Context, p: &Painter, r: Rect) {
     let tex = app.checker.get_or_insert_with(|| {
         let (a, b) = (Color32::from_gray(58), Color32::from_gray(44));
-        let img = egui::ColorImage { size: [2, 2], pixels: vec![a, b, b, a] };
+        let img = egui::ColorImage::new([2, 2], vec![a, b, b, a]);
         let opts = egui::TextureOptions {
             magnification: egui::TextureFilter::Nearest,
             minification: egui::TextureFilter::Nearest,
@@ -1008,7 +1021,7 @@ fn paint_crop(p: &Painter, img: Rect, sel: Rect, sel_img: Rect) {
     p.rect_stroke(sel, 0.0, Stroke::new(1.0_f32, Color32::from_white_alpha(150)), StrokeKind::Outside);
     corner_marks(p, sel, 3.0, theme::ACCENT);
     // Size label as a pill in the accent color, above the selection (inside when there is no room).
-    let label = format!("{} x {}", sel_img.width().round(), sel_img.height().round());
+    let label = format!("{} \u{d7} {}", sel_img.width().round(), sel_img.height().round());
     let galley = p.layout_no_wrap(label, FontId::proportional(12.0), theme::INK);
     let size = galley.size() + vec2(16.0, 7.0);
     let mut min = sel.left_top() - vec2(0.0, size.y + 8.0);
@@ -1082,7 +1095,7 @@ fn text_editor(app: &mut EditorApp, ctx: &egui::Context, v: &View) {
     let wrap = text_wrap_width(&a, bound_w) * v.zoom;
     if st.fill.a() > 0 {
         let r = Rect::from_min_size(v.to_screen(a.a), box_size);
-        ctx.layer_painter(egui::LayerId::new(egui::Order::Middle, egui::Id::new("text_bg"))).rect_filled(
+        ctx.layer_painter(egui::LayerId::new(egui::Order::Middle, egui::Id::unique("text_bg"))).rect_filled(
             r,
             pad * 0.8 * v.zoom,
             st.fill,
@@ -1093,31 +1106,33 @@ fn text_editor(app: &mut EditorApp, ctx: &egui::Context, v: &View) {
     let width = if text_fixed_width(&a).is_some() { wrap } else { (box_size.x.max(size) + size).min(wrap + size) };
     let mut changed = false;
     let mut lost = false;
-    egui::Area::new(egui::Id::new(("text_edit", id))).fixed_pos(pos).order(egui::Order::Foreground).show(ctx, |ui| {
-        if let Kind::Text(s) = &mut app.doc.anns[i].kind {
-            let mut layouter = |ui: &egui::Ui, text: &str, _wrap: f32| {
-                let job = text_job(text, &st, size, st.stroke, wrap);
-                ui.fonts(|f| f.layout_job(job))
-            };
-            ui.visuals_mut().text_cursor.stroke =
-                Stroke::new(2.0_f32, contrast_color(st.fill.gamma_multiply(1.0)).gamma_multiply(0.9));
-            if st.fill.a() == 0 {
-                ui.visuals_mut().text_cursor.stroke.color = st.stroke;
+    egui::Area::new(egui::Id::unique(("text_edit", id))).fixed_pos(pos).order(egui::Order::Foreground).show(
+        ctx,
+        |ui| {
+            if let Kind::Text(s) = &mut app.doc.anns[i].kind {
+                let mut layouter = |ui: &egui::Ui, text: &dyn egui::TextBuffer, _wrap: f32| {
+                    let job = text_job(text.as_str(), &st, size, st.stroke, wrap);
+                    ui.ctx().fonts_mut(|f| f.layout_job(job))
+                };
+                ui.visuals_mut().text_cursor.stroke =
+                    Stroke::new(2.0_f32, contrast_color(st.fill.gamma_multiply(1.0)).gamma_multiply(0.9));
+                if st.fill.a() == 0 {
+                    ui.visuals_mut().text_cursor.stroke.color = st.stroke;
+                }
+                let out = egui::TextEdit::multiline(s)
+                    .frame(egui::Frame::NONE)
+                    .desired_width(width)
+                    .desired_rows(1)
+                    .layouter(&mut layouter)
+                    .show(ui);
+                if !focus_set {
+                    out.response.request_focus();
+                }
+                changed = out.response.changed();
+                lost = out.response.lost_focus();
             }
-            let out = egui::TextEdit::multiline(s)
-                .frame(false)
-                .margin(egui::Margin::ZERO)
-                .desired_width(width)
-                .desired_rows(1)
-                .layouter(&mut layouter)
-                .show(ui);
-            if !focus_set {
-                out.response.request_focus();
-            }
-            changed = out.response.changed();
-            lost = out.response.lost_focus();
-        }
-    });
+        },
+    );
     if let Some(te) = &mut app.text_edit {
         te.focus_set = true;
     }
@@ -1160,32 +1175,34 @@ fn callout_editor(app: &mut EditorApp, ctx: &egui::Context, v: &View, i: usize, 
     let color = callout_text_color(&st);
     let r = callout_box(&app.fonts, a, app.renderer.width() as f32);
     let Kind::Callout { tail, .. } = a.kind else { return };
-    let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Middle, egui::Id::new("callout_bg")));
+    let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Middle, egui::Id::unique("callout_bg")));
     paint_callout_box(&painter, a, r, tail, v);
     let pos = v.to_screen(r.min + Vec2::splat(pad));
     let mut changed = false;
     let mut lost = false;
-    egui::Area::new(egui::Id::new(("text_edit", id))).fixed_pos(pos).order(egui::Order::Foreground).show(ctx, |ui| {
-        if let Some(s) = app.doc.anns[i].kind.text_mut() {
-            let mut layouter = |ui: &egui::Ui, text: &str, _wrap: f32| {
-                let job = text_job(text, &st, size, color, wrap);
-                ui.fonts(|f| f.layout_job(job))
-            };
-            ui.visuals_mut().text_cursor.stroke = Stroke::new(2.0_f32, color);
-            let out = egui::TextEdit::multiline(s)
-                .frame(false)
-                .margin(egui::Margin::ZERO)
-                .desired_width(wrap)
-                .desired_rows(1)
-                .layouter(&mut layouter)
-                .show(ui);
-            if !focus_set {
-                out.response.request_focus();
+    egui::Area::new(egui::Id::unique(("text_edit", id))).fixed_pos(pos).order(egui::Order::Foreground).show(
+        ctx,
+        |ui| {
+            if let Some(s) = app.doc.anns[i].kind.text_mut() {
+                let mut layouter = |ui: &egui::Ui, text: &dyn egui::TextBuffer, _wrap: f32| {
+                    let job = text_job(text.as_str(), &st, size, color, wrap);
+                    ui.ctx().fonts_mut(|f| f.layout_job(job))
+                };
+                ui.visuals_mut().text_cursor.stroke = Stroke::new(2.0_f32, color);
+                let out = egui::TextEdit::multiline(s)
+                    .frame(egui::Frame::NONE)
+                    .desired_width(wrap)
+                    .desired_rows(1)
+                    .layouter(&mut layouter)
+                    .show(ui);
+                if !focus_set {
+                    out.response.request_focus();
+                }
+                changed = out.response.changed();
+                lost = out.response.lost_focus();
             }
-            changed = out.response.changed();
-            lost = out.response.lost_focus();
-        }
-    });
+        },
+    );
     if let Some(te) = &mut app.text_edit {
         te.focus_set = true;
     }

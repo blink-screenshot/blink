@@ -20,6 +20,10 @@ pub struct EditorPrefs {
     pub emoji: Option<String>,
     /// The background / mockup panel is folded away.
     pub panel_collapsed: bool,
+    /// Whether the last screenshot had a background / a mockup (used with Settings > Editor >
+    /// "Start with the last background and mockup").
+    pub background_on: bool,
+    pub mockup_on: bool,
 }
 
 fn path() -> std::path::PathBuf {

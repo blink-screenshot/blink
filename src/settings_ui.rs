@@ -45,6 +45,10 @@ pub fn run(page: Option<&str>) -> Result<(), String> {
                 history_cleared: false,
                 history_unit,
                 logo: crate::editor::logo_texture(&cc.egui_ctx),
+                changed_at: None,
+                saved_at: None,
+                confirm_defaults: false,
+                nav_icons: Vec::new(),
             }))
         }),
     )
@@ -84,6 +88,21 @@ impl Page {
             Page::Output => t("Output"),
             Page::Updates => t("Updates"),
             Page::About => t("About"),
+        }
+    }
+
+    /// The icon in the navigation: the tray menu's icon for the same thing.
+    fn icon(self) -> crate::line_icons::Icon {
+        use crate::line_icons::Icon;
+        match self {
+            Page::General => Icon::Settings,
+            Page::Hotkeys => Icon::Keyboard,
+            Page::Capture => Icon::Region,
+            Page::Recording => Icon::Record,
+            Page::Editor => Icon::Edit,
+            Page::Output => Icon::Folder,
+            Page::Updates => Icon::Update,
+            Page::About => Icon::Info,
         }
     }
 }
@@ -133,6 +152,15 @@ struct SettingsApp {
     /// The unit the History age is entered in.
     history_unit: AgeUnit,
     logo: egui::TextureHandle,
+    /// Since when the settings differ from what was saved: they are saved shortly after the
+    /// last change, so nothing is lost on closing and there is no Save button to forget.
+    changed_at: Option<Instant>,
+    /// When the settings were last saved by themselves (shows "Saved" for a moment).
+    saved_at: Option<Instant>,
+    /// "Restore defaults" was pressed: asks once more.
+    confirm_defaults: bool,
+    /// The navigation icons, per page, for the current theme.
+    nav_icons: Vec<(Page, bool, egui::TextureHandle)>,
 }
 
 /// A small "i" that explains a setting when clicked.
@@ -142,22 +170,28 @@ fn info(ui: &mut egui::Ui, id: &str, text: &str) {
     let p = ui.painter();
     let c = rect.center();
     p.circle_stroke(c, 7.5, egui::Stroke::new(1.2_f32, if hovered { pal().text } else { pal().muted }));
-    p.text(
-        c + vec2(0.0, 0.5),
-        egui::Align2::CENTER_CENTER,
-        "i",
-        egui::FontId::new(11.0, egui::FontFamily::Name("ui_semibold".into())),
-        if hovered { pal().text } else { pal().muted },
-    );
-    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, t("More information")));
+    // The "i" is drawn, not set in a font: a letter's place in its line depends on the font,
+    // its hinting and the scaling, and sat low or off-centre at some sizes (#36).
+    let color = if hovered { pal().text } else { pal().muted };
+    let ppp = ui.ctx().pixels_per_point();
+    let snap = |v: f32| (v * ppp).round() / ppp;
+    let x = snap(c.x);
+    p.circle_filled(egui::pos2(x, c.y - 3.3), 1.1, color);
+    let w = 1.5;
+    let (top, bottom) = (c.y - 1.0, c.y + 3.6);
+    p.line_segment([egui::pos2(x, top), egui::pos2(x, bottom)], egui::Stroke::new(w, color));
+    p.circle_filled(egui::pos2(x, top), w / 2.0, color);
+    p.circle_filled(egui::pos2(x, bottom), w / 2.0, color);
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, t("More information")));
     let popup = ui.make_persistent_id(("info", id));
-    if resp.clone().on_hover_text(t("What does this do?")).clicked() {
-        ui.memory_mut(|m| m.toggle_popup(popup));
-    }
-    egui::popup_below_widget(ui, popup, &resp, egui::PopupCloseBehavior::CloseOnClickOutside, |ui| {
-        ui.set_max_width(320.0);
-        ui.add(egui::Label::new(RichText::new(text).color(pal().text)).wrap());
-    });
+    let resp = resp.on_hover_text(t("What does this do?"));
+    egui::Popup::from_toggle_button_response(&resp)
+        .id(popup)
+        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+        .show(|ui| {
+            ui.set_max_width(320.0);
+            ui.add(egui::Label::new(RichText::new(text).color(pal().text)).wrap());
+        });
 }
 
 /// A small square button with the "opens in the browser" icon (a box with an arrow out of
@@ -183,8 +217,35 @@ fn external_link(ui: &mut egui::Ui, url: &str) -> egui::Response {
     p.line_segment([egui::pos2(l + 4.5, bo - 4.5), tip], stroke);
     p.line_segment([tip, egui::pos2(tip.x - 4.5, tip.y)], stroke);
     p.line_segment([tip, egui::pos2(tip.x, tip.y + 4.5)], stroke);
-    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, t("Open website")));
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, t("Open website")));
     resp.on_hover_text(url).on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
+/// A page in the side menu: its icon and name, drawn here rather than as an egui button so
+/// both sit exactly on the middle line. A line of text has room for descenders below, so
+/// centring its box puts the letters a little low next to the icon.
+fn nav_item(ui: &mut egui::Ui, icon: &egui::TextureHandle, name: &str, on: bool) -> egui::Response {
+    let (rect, resp) = ui.allocate_exact_size(vec2(150.0, 30.0), egui::Sense::click());
+    let fg = if on { theme::INK } else { pal().text };
+    let p = ui.painter();
+    let radius = ui.visuals().widgets.inactive.corner_radius;
+    if on {
+        p.rect_filled(rect, radius, theme::ACCENT);
+    } else if resp.hovered() {
+        p.rect_filled(rect, radius, ui.visuals().widgets.hovered.weak_bg_fill);
+    }
+    let ppp = ui.ctx().pixels_per_point();
+    let snap = |v: f32| (v * ppp).round() / ppp;
+    let cy = rect.center().y;
+    let icon_rect = egui::Rect::from_min_size(egui::pos2(snap(rect.left() + 10.0), snap(cy - 8.0)), vec2(16.0, 16.0));
+    p.image(icon.id(), icon_rect, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), Color32::WHITE);
+    let font = egui::TextStyle::Button.resolve(ui.style());
+    let galley = p.layout_no_wrap(name.to_string(), font.clone(), fg);
+    // Lifted by about a tenth of the font size: the room for descenders below the letters.
+    let y = snap(cy - galley.size().y / 2.0 - font.size * 0.09);
+    p.galley(egui::pos2(icon_rect.right() + 10.0, y), galley, fg);
+    resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, name));
+    resp.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
 /// A checkbox with an optional explanation.
@@ -226,7 +287,7 @@ enum HotkeyAction {
 fn hotkey_status(ui: &mut egui::Ui, hk: Hotkey, saved: Option<Hotkey>, state: Option<HotkeyState>) -> HotkeyAction {
     let mut action = HotkeyAction::None;
     if saved != Some(hk) {
-        ui.label(RichText::new(t("Save to apply")).color(pal().muted));
+        ui.label(RichText::new(t("Checking...")).color(pal().muted));
         return action;
     }
     if !hk.is_enabled() {
@@ -309,7 +370,8 @@ fn vk_of(key: egui::Key) -> Option<u32> {
 }
 
 impl eframe::App for SettingsApp {
-    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        let ctx = &ui.ctx().clone();
         // The tray process rewrites the status after every (re)registration.
         if self.hotkeys_read.elapsed() > Duration::from_millis(800) {
             self.hotkeys = HotkeyStatus::load();
@@ -317,72 +379,58 @@ impl eframe::App for SettingsApp {
         }
         ctx.request_repaint_after(Duration::from_secs(1));
         self.record_keys(ctx);
-        egui::TopBottomPanel::bottom("buttons")
+        self.autosave(ctx);
+        egui::Panel::bottom("buttons")
             .frame(egui::Frame::NONE.fill(pal().panel).inner_margin(egui::Margin::symmetric(16, 10)))
-            .show(ctx, |ui| {
+            .show(ui, |ui| {
                 ui.horizontal(|ui| {
-                    let dirty = format!("{:?}", self.cfg) != format!("{:?}", self.saved);
-                    let save =
-                        egui::Button::new(RichText::new(t("Save")).strong().color(theme::INK)).fill(theme::ACCENT);
-                    if ui.add_enabled(dirty, save).clicked() {
-                        self.status = Some(match self.save() {
-                            Ok(()) => (t("Saved. Hotkeys are active immediately.").into(), false),
-                            Err(e) => (e, true),
-                        });
+                    // Restore defaults on the left, apart, and only after a second click;
+                    // Close on the right, as in Windows. Changes apply by themselves.
+                    if self.confirm_defaults {
+                        ui.label(RichText::new(t("Restore all settings to their defaults?")).color(pal().text));
+                        if ui.button(t("Restore")).clicked() {
+                            self.restore_defaults(ctx);
+                            self.confirm_defaults = false;
+                        }
+                        if ui.button(t("Cancel")).clicked() {
+                            self.confirm_defaults = false;
+                        }
+                    } else if ui.button(t("Restore defaults")).clicked() {
+                        self.confirm_defaults = true;
                     }
-                    if ui.button(t("Close")).clicked() {
-                        ctx.send_viewport_cmd(egui::ViewportCommand::Close);
-                    }
-                    if ui.button(t("Restore defaults")).clicked() {
-                        let keep = (
-                            self.cfg.output_dir.clone(),
-                            self.cfg.skipped_version.clone(),
-                            self.cfg.last_version.clone(),
-                            self.cfg.updated_at,
-                            self.cfg.recording.output_dir.clone(),
-                        );
-                        let mut fresh = Config {
-                            output_dir: keep.0,
-                            skipped_version: keep.1,
-                            last_version: keep.2,
-                            updated_at: keep.3,
-                            ..Config::default()
-                        };
-                        fresh.recording.output_dir = keep.4;
-                        self.cfg = fresh;
-                        self.apply_look(ctx);
-                    }
-                    if let Some((msg, err)) = &self.status {
-                        let c = if *err { pal().error } else { pal().ok };
-                        ui.label(RichText::new(msg).color(c));
-                    } else if dirty {
-                        ui.label(RichText::new(t("Unsaved changes")).color(pal().muted));
-                    }
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if ui.button(t("Close")).clicked() {
+                            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                        }
+                        if let Some((msg, err)) = &self.status {
+                            let c = if *err { pal().error } else { pal().ok };
+                            ui.label(RichText::new(msg).color(c));
+                        } else if self.saved_at.is_some_and(|at| at.elapsed() < Duration::from_secs(3)) {
+                            ui.label(RichText::new(t("Changes are saved")).color(pal().muted));
+                        }
+                    });
                 });
             });
-        egui::SidePanel::left("nav")
+        egui::Panel::left("nav")
             .resizable(false)
-            .exact_width(170.0)
+            .exact_size(170.0)
             .show_separator_line(false)
             .frame(egui::Frame::NONE.fill(pal().panel).inner_margin(egui::Margin::symmetric(10, 14)))
-            .show(ctx, |ui| {
+            .show(ui, |ui| {
                 crate::editor::brand_header(ui, &self.logo, "Blink", &format!("v{}", crate::update::CURRENT));
                 ui.add_space(12.0);
                 ui.spacing_mut().item_spacing.y = 4.0;
                 for page in Page::ALL {
                     let on = self.page == page;
-                    let text = RichText::new(page.name()).color(if on { theme::INK } else { pal().text });
-                    let b = egui::Button::new(text)
-                        .fill(if on { theme::ACCENT } else { Color32::TRANSPARENT })
-                        .min_size(vec2(150.0, 30.0));
-                    if ui.add(b).clicked() {
+                    let icon = self.nav_icon(ctx, page, on);
+                    if nav_item(ui, &icon, page.name(), on).clicked() {
                         self.page = page;
                     }
                 }
             });
         egui::CentralPanel::default()
             .frame(egui::Frame::NONE.fill(pal().panel_raised).inner_margin(egui::Margin::symmetric(22, 8)))
-            .show(ctx, |ui| {
+            .show(ui, |ui| {
                 egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
                     // Room between the text and the scroll bar.
                     egui::Frame::NONE.inner_margin(egui::Margin { right: 18, ..Default::default() }).show(ui, |ui| {
@@ -405,6 +453,74 @@ impl eframe::App for SettingsApp {
 }
 
 impl SettingsApp {
+    /// The page's icon in the text colour (`on`: in ink, on the accent), made once.
+    fn nav_icon(&mut self, ctx: &egui::Context, page: Page, on: bool) -> egui::TextureHandle {
+        if let Some((_, _, t)) = self.nav_icons.iter().find(|(p, o, _)| *p == page && *o == on) {
+            return t.clone();
+        }
+        let color = if on { theme::INK } else { pal().text };
+        let px = 32;
+        let img = match crate::line_icons::render(page.icon(), px, color) {
+            Some(pm) => egui::ColorImage::from_rgba_premultiplied([px as usize, px as usize], pm.data()),
+            None => egui::ColorImage::new([1, 1], vec![Color32::TRANSPARENT]),
+        };
+        let tex = ctx.load_texture(format!("nav_{}_{on}", page.name()), img, egui::TextureOptions::LINEAR);
+        self.nav_icons.push((page, on, tex.clone()));
+        tex
+    }
+
+    /// Saves the settings a moment after the last change, and at once when the window closes.
+    /// A setting that cannot be saved (a hotkey used twice) says so and waits to be fixed.
+    fn autosave(&mut self, ctx: &egui::Context) {
+        let dirty = format!("{:?}", self.cfg) != format!("{:?}", self.saved);
+        if !dirty {
+            self.changed_at = None;
+            return;
+        }
+        let closing = ctx.input(|i| i.viewport().close_requested());
+        let since = *self.changed_at.get_or_insert_with(Instant::now);
+        // Not while a hotkey is being typed: half a combination is no setting.
+        let typing_hotkey = self.recording.is_some();
+        if closing || (since.elapsed() > Duration::from_millis(400) && !typing_hotkey) {
+            self.changed_at = None;
+            match self.save() {
+                Ok(()) => {
+                    self.status = None;
+                    self.saved_at = Some(Instant::now());
+                }
+                Err(e) => {
+                    self.status = Some((e, true));
+                    if closing {
+                        // Keep the window open, so the problem can be fixed.
+                        ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+                    }
+                }
+            }
+        } else {
+            ctx.request_repaint_after(Duration::from_millis(150));
+        }
+    }
+
+    fn restore_defaults(&mut self, ctx: &egui::Context) {
+        let keep = (
+            self.cfg.output_dir.clone(),
+            self.cfg.skipped_version.clone(),
+            self.cfg.last_version.clone(),
+            self.cfg.updated_at,
+            self.cfg.recording.output_dir.clone(),
+        );
+        let mut fresh = Config {
+            output_dir: keep.0,
+            skipped_version: keep.1,
+            last_version: keep.2,
+            updated_at: keep.3,
+            ..Config::default()
+        };
+        fresh.recording.output_dir = keep.4;
+        self.cfg = fresh;
+        self.apply_look(ctx);
+    }
+
     /// Shows the language and theme choice in this window right away.
     fn apply_look(&self, ctx: &egui::Context) {
         self.cfg.apply_globals();
@@ -416,7 +532,7 @@ impl SettingsApp {
         let before = (self.cfg.language, self.cfg.theme);
         egui::Grid::new("look").num_columns(2).spacing([16.0, 8.0]).show(ui, |ui| {
             ui.label(t("Language"));
-            egui::ComboBox::from_id_salt("lang").selected_text(self.cfg.language.native_name()).show_ui(ui, |ui| {
+            egui::ComboBox::from_id_salt("lang").icon(crate::editor::combo_icon).selected_text(self.cfg.language.native_name()).show_ui(ui, |ui| {
                 for l in Language::ALL {
                     ui.selectable_value(&mut self.cfg.language, l, l.native_name());
                 }
@@ -439,24 +555,61 @@ impl SettingsApp {
 
         section(ui, t("After capture"));
         let c = &mut self.cfg;
-        check(
-            ui,
-            &mut c.after_capture_ask,
-            t("Ask me what to do"),
-            Some(("ask", t("A small menu appears at the mouse pointer after each capture: open in editor, copy, save or pin. Esc discards the screenshot. The choices below are then not used."))),
-        );
-        ui.add_enabled_ui(!c.after_capture_ask, |ui| {
-            ui.checkbox(&mut c.after_capture_open_editor, t("Open in editor"));
+        // One main choice, so no combination contradicts itself, and what always happens on
+        // top of it.
+        #[derive(Clone, Copy, PartialEq, Eq)]
+        enum Main {
+            Editor,
+            Pin,
+            Nothing,
+            Ask,
+        }
+        let before = if c.after_capture_ask {
+            Main::Ask
+        } else if c.after_capture_open_editor {
+            Main::Editor
+        } else if c.after_capture_pin {
+            Main::Pin
+        } else {
+            Main::Nothing
+        };
+        let mut main = before;
+        ui.radio_value(&mut main, Main::Editor, t("Open in editor"));
+        ui.horizontal(|ui| {
+            ui.radio_value(&mut main, Main::Pin, t("Pin to the screen"));
+            info(ui, "pin", t("The screenshot opens in a small window that stays above other windows, to keep it in view while you work. Its bar has Copy, Save as, Edit and opacity."));
+        });
+        ui.radio_value(&mut main, Main::Nothing, t("Only copy or save"));
+        ui.horizontal(|ui| {
+            ui.radio_value(&mut main, Main::Ask, t("Ask me each time"));
+            info(ui, "ask", t("A small menu at the mouse pointer after each capture: open in editor, copy, save, save as or pin. Enter takes the first choice, Esc discards the screenshot."));
+        });
+        if main != before {
+            c.after_capture_ask = main == Main::Ask;
+            c.after_capture_open_editor = main == Main::Editor;
+            c.after_capture_pin = main == Main::Pin;
+            if main == Main::Nothing && !c.after_capture_save {
+                c.after_capture_copy = true;
+            }
+        }
+        ui.add_space(6.0);
+        ui.add_enabled_ui(main != Main::Ask, |ui| {
+            ui.label(RichText::new(t("And also:")).color(pal().muted));
             ui.checkbox(&mut c.after_capture_copy, t("Copy to clipboard"));
             ui.checkbox(&mut c.after_capture_save, t("Save to output folder"));
-            ui.horizontal(|ui| {
-                ui.checkbox(&mut c.after_capture_pin, t("Pin to the screen"));
-                info(ui, "pin", t("The screenshot opens in a small window that stays above other windows, to keep it in view while you work. Its bar has Copy, Save as, Edit and opacity."));
-            });
         });
+        if main == Main::Nothing && !c.after_capture_copy && !c.after_capture_save {
+            note(ui, t("With neither copy nor save, the editor opens, so a screenshot is never lost."));
+        }
 
         section(ui, t("System"));
         ui.checkbox(&mut c.start_with_windows, t("Start Blink when Windows starts"));
+        check(
+            ui,
+            &mut c.tray_click_captures,
+            t("Click the tray icon to capture a region"),
+            Some(("trayclick", t("A left click on Blink's icon in the taskbar starts a capture; the right button opens the menu. Off: both open the menu."))),
+        );
         if cfg!(windows) && !platform::resident_running() {
             ui.add_space(6.0);
             ui.horizontal(|ui| {
@@ -490,11 +643,15 @@ impl SettingsApp {
                 let hk = *self.cfg.hotkeys.get_mut(id).expect("known hotkey");
                 let recording = self.recording == Some(id);
                 let chip = if recording { t("Press the keys...").to_string() } else { hk.label() };
-                let chip = egui::Button::new(RichText::new(chip).monospace())
+                let chip = egui::Button::new(RichText::new(chip))
                     .fill(if recording { theme::ACCENT.gamma_multiply(0.25) } else { pal().input_bg })
-                    .stroke(egui::Stroke::new(1.0_f32, if recording { theme::ACCENT } else { pal().border }))
-                    .min_size(vec2(210.0, 26.0));
-                if ui.add(chip).on_hover_text(t("Click and press the new key combination")).clicked() {
+                    .stroke(egui::Stroke::new(1.0_f32, if recording { theme::ACCENT } else { pal().border }));
+                // One width for every chip, so the column is calm.
+                if ui
+                    .add_sized(vec2(236.0, 26.0), chip)
+                    .on_hover_text(t("Click and press the new key combination"))
+                    .clicked()
+                {
                     self.recording = if recording { None } else { Some(id) };
                 }
                 let open = self.editing == Some(id);
@@ -521,6 +678,7 @@ impl SettingsApp {
                         ui.checkbox(&mut hk.shift, "Shift");
                         ui.checkbox(&mut hk.win, "Win");
                         egui::ComboBox::from_id_salt(id)
+                            .icon(crate::editor::combo_icon)
                             .width(120.0)
                             .selected_text(crate::config::key_name(hk.vk))
                             .height(320.0)
@@ -608,21 +766,21 @@ impl SettingsApp {
             ui,
             &mut c.adjust_selection,
             t("Adjust the selection before capturing"),
-            Some(("adjust", t("After you drag a region or click a window, the selection stays on the screen. Drag its edges or corners to resize it, drag inside it to move it, or use the arrow keys (with Shift: resize). Click inside it or press Enter to capture, Esc cancels. Off: Blink captures at once, and holding Shift while you let go of the mouse keeps the selection this one time. On: Shift captures at once. F, A and L always capture at once."))),
+            Some(("adjust", t("The region you drag or the window you click stays on the screen, so you can drag its edges or move it before capturing; Enter or a click inside captures. Turn it on if you often need a second try. Holding Shift as you let go does the opposite, once."))),
         );
         section(ui, t("Mouse pointer"));
         check(
             ui,
             &mut c.capture_pointer,
             t("Include the mouse pointer"),
-            Some(("pointer", t("Captures the mouse pointer where it is when you press the hotkey. In the editor it is a separate object: drag it elsewhere, or select it and press Delete. Copy and Save draw it into the screenshot. Not for captures started from the tray menu (the pointer would only show the menu) or scrolling captures."))),
+            Some(("pointer", t("Captures the mouse pointer too. In the editor it is a separate object you can move or delete. Not for captures from the tray menu or scrolling captures."))),
         );
         section(ui, t("HDR screens"));
         check(
             ui,
             &mut c.hdr_screenshots,
             t("Tone map HDR screens (experimental)"),
-            Some(("hdr", t("For screens with HDR turned on in Windows. Without this, bright parts of HDR games, videos and photos come out as flat white in a screenshot. With this, Blink checks per screen whether HDR is on and, only there, brings the bright parts back into the picture with their detail and colour. On screens without HDR nothing changes and it costs nothing. Ordinary apps look the same, except that white can come out a little less bright when there is HDR content on the same screen. Not for scrolling captures or recordings. Experimental: if a screenshot looks wrong, turn it off."))),
+            Some(("hdr", t("For screens with HDR on in Windows: bright parts of HDR games, videos and photos keep their detail instead of turning flat white. Screens without HDR are not affected. Experimental: turn it off if a screenshot looks wrong."))),
         );
         section(ui, t("Scrolling capture"));
         egui::Grid::new("scroll").num_columns(2).spacing([16.0, 8.0]).show(ui, |ui| {
@@ -652,7 +810,7 @@ impl SettingsApp {
             ui.label(t("Number of screenshots"));
             ui.horizontal(|ui| {
                 ui.add(egui::DragValue::new(&mut self.cfg.history_size).range(0..=crate::history::MAX_KEEP));
-                info(ui, "history", t("Your latest screenshots, under History in the tray menu. Click one to copy it again, with the same Edit and Save buttons as after a capture. Blink keeps at most this many, and deletes each one when it is older than the time you choose (by default 10 screenshots for 24 hours). They are stored only on this PC, in your local app data folder. 0 turns History off and deletes what it kept."));
+                info(ui, "history", t("Your latest screenshots, under History in the tray menu: click one to copy it again. They are kept only on this PC. 0 turns History off and deletes them."));
             });
             ui.end_row();
             ui.label(t("Keep them for"));
@@ -679,7 +837,7 @@ impl SettingsApp {
                     AgeUnit::Unlimited => {}
                 }
                 let before = self.history_unit;
-                egui::ComboBox::from_id_salt("history_unit").selected_text(before.name()).show_ui(ui, |ui| {
+                egui::ComboBox::from_id_salt("history_unit").icon(crate::editor::combo_icon).selected_text(before.name()).show_ui(ui, |ui| {
                     for u in [AgeUnit::Hours, AgeUnit::Days, AgeUnit::Unlimited] {
                         ui.selectable_value(&mut self.history_unit, u, u.name());
                     }
@@ -709,13 +867,25 @@ impl SettingsApp {
     fn editor(&mut self, ui: &mut egui::Ui) {
         let c = &mut self.cfg;
         section(ui, t("Closing"));
-        ui.checkbox(&mut c.close_editor_after_copy, t("Close editor after copying"));
+        check(
+            ui,
+            &mut c.close_editor_after_copy,
+            t("Close editor after copying"),
+            Some(("closecopy", t("Ctrl+Enter always copies and closes, whatever you choose here."))),
+        );
         ui.checkbox(&mut c.close_editor_after_save, t("Close editor after saving"));
         check(
             ui,
             &mut c.confirm_escape_close,
             t("Ask before Esc closes the editor"),
-            Some(("esc", t("Esc first cancels what you are doing (drawing, a selection). When there is nothing left to cancel it closes the editor. With this on, Blink asks first. Unsaved annotations are always asked about."))),
+            Some(("esc", t("Esc first cancels what you are doing. With nothing left to cancel it closes the editor; with this on, Blink asks first if the screenshot was not copied or saved yet. Annotations you did not copy or save are always asked about."))),
+        );
+        section(ui, t("Background and mockup"));
+        check(
+            ui,
+            &mut c.remember_frame,
+            t("Start with the last background and mockup"),
+            Some(("frame", t("A new screenshot opens with the background or device mockup on if the last one had it. For when every screenshot gets the same frame."))),
         );
         section(ui, t("Toolbar"));
         check(
@@ -733,7 +903,7 @@ impl SettingsApp {
             ] {
                 ui.selectable_value(&mut c.preview_quality, q, name);
             }
-            info(ui, "quality", t("How sharp the editor draws a screenshot with a background or device mockup. Fast: half the screen resolution, the quickest response to changes. Balanced: exactly the screen resolution, sharp on screen. Full resolution: the whole output at its real size, the slowest. Copy and Save always use the full, original resolution, whatever you choose here."));
+            info(ui, "quality", t("How sharp the editor shows a screenshot with a background or mockup. Balanced is sharp on screen and quick. Copy and Save always use the full resolution."));
         });
         note(
             ui,
@@ -766,7 +936,11 @@ impl SettingsApp {
                 }
             });
             ui.end_row();
-            ui.label(t("File name and folders"));
+            // Next to a tall block the label goes at its top, not halfway down.
+            ui.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| {
+                ui.add_space(4.0);
+                ui.label(t("File name and folders"));
+            });
             ui.vertical(|ui| {
                 ui.set_max_width(420.0);
                 ui.horizontal(|ui| {
@@ -775,7 +949,7 @@ impl SettingsApp {
                         .iter()
                         .find(|(_, p)| *p == c.filename_pattern)
                         .map_or(t("Your own"), |(name, _)| *name);
-                    egui::ComboBox::from_id_salt("pattern_preset").selected_text(current).width(220.0).show_ui(ui, |ui| {
+                    egui::ComboBox::from_id_salt("pattern_preset").icon(crate::editor::combo_icon).selected_text(current).width(220.0).show_ui(ui, |ui| {
                         for (name, pattern) in presets {
                             if ui.selectable_label(c.filename_pattern == pattern, name).clicked() {
                                 c.filename_pattern = pattern.to_string();
@@ -783,19 +957,19 @@ impl SettingsApp {
                         }
                     });
                 });
-                let edit_id = egui::Id::new("filename_pattern");
+                let edit_id = egui::Id::unique("filename_pattern");
                 let out = egui::TextEdit::singleline(&mut c.filename_pattern).id(edit_id).desired_width(400.0).show(ui);
                 // Where a variable button inserts: the cursor, or the end.
                 let cursor_id = edit_id.with("cursor");
                 if let Some(r) = out.cursor_range {
-                    ui.ctx().data_mut(|d| d.insert_temp(cursor_id, r.primary.ccursor.index));
+                    ui.ctx().data_mut(|d| d.insert_temp(cursor_id, r.primary.index.0));
                 }
                 note(ui, t("Type \\ to make a folder: everything before it becomes a folder in the output folder, made when the first screenshot goes in. {year}-{month}\\{app}_{time} saves each month in a folder of its own, with the program you captured in the name. Recordings are named the same way."));
                 ui.horizontal_wrapped(|ui| {
                     ui.spacing_mut().item_spacing = vec2(4.0, 4.0);
                     ui.label(RichText::new(t("Insert:")).small().color(pal().muted));
                     for var in crate::naming::VARIABLES {
-                        let chip = egui::Button::new(RichText::new(var).small().monospace()).small();
+                        let chip = egui::Button::new(RichText::new(var)).small();
                         if ui.add(chip).on_hover_text(crate::naming::describe(var)).clicked() {
                             let len = c.filename_pattern.chars().count();
                             let at = ui.ctx().data(|d| d.get_temp::<usize>(cursor_id)).unwrap_or(len).min(len);
@@ -832,7 +1006,7 @@ impl SettingsApp {
                 if c.format == ImageFormat::Jpg {
                     ui.add(egui::Slider::new(&mut c.jpg_quality, 50..=100).text(t("quality")));
                 }
-                info(ui, "format", t("PNG: lossless and sharp, opens everywhere. The safe choice for screenshots with text and interface.\n\nJPG: smallest files for photos and gradients, but it blurs text a little and has no transparency. For screenshots of photos, or where only JPG is accepted.\n\nWebP: lossless like PNG, usually a quarter to a third smaller. Good for the web, documentation and chat. Most current apps open it, some older programs and upload forms do not.\n\nCopy always puts a lossless image on the clipboard."));
+                info(ui, "format", t("PNG: lossless and sharp, the safe choice for text and interfaces. JPG: the smallest files for photos, but text gets a little blurry. WebP: lossless and smaller than PNG, though some older programs cannot open it. Copy always puts a lossless image on the clipboard."));
             });
             ui.end_row();
         });
@@ -912,7 +1086,7 @@ impl SettingsApp {
 
         section(ui, t("Show keys and clicks in recordings"));
         ui.horizontal(|ui| {
-            egui::ComboBox::from_id_salt("rec-keys").selected_text(r.keys.label()).width(320.0).show_ui(ui, |ui| {
+            egui::ComboBox::from_id_salt("rec-keys").icon(crate::editor::combo_icon).selected_text(r.keys.label()).width(320.0).show_ui(ui, |ui| {
                 for k in KeyMode::ALL {
                     ui.selectable_value(&mut r.keys, k, k.label());
                 }
@@ -1021,13 +1195,17 @@ impl SettingsApp {
                 title = format!("{title}  ({})", t("this version"));
             }
             let header = RichText::new(title).family(egui::FontFamily::Name("ui_semibold".into())).color(pal().text);
-            egui::CollapsingHeader::new(header).id_salt(("version", e.version)).default_open(i == 0).show(ui, |ui| {
-                if !e.date.is_empty() {
-                    note(ui, e.date);
-                }
-                crate::update_ui::release_notes(ui, &e.notes);
-                ui.add_space(4.0);
-            });
+            egui::CollapsingHeader::new(header)
+                .icon(crate::editor::collapsing_icon)
+                .id_salt(("version", e.version))
+                .default_open(i == 0)
+                .show(ui, |ui| {
+                    if !e.date.is_empty() {
+                        note(ui, e.date);
+                    }
+                    crate::update_ui::release_notes(ui, &e.notes);
+                    ui.add_space(4.0);
+                });
         }
     }
 

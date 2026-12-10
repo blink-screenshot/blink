@@ -8,8 +8,7 @@ use crate::render::Fonts;
 use crate::theme::{self, pal};
 use eframe::egui::{
     self, pos2, vec2, Align, Align2, Color32, CornerRadius, FontData, FontDefinitions, FontFamily, FontId, Layout,
-    Margin, Painter, Pos2, Rect, Response, RichText, Sense, Shape, Stroke, StrokeKind, Ui, Vec2, WidgetInfo,
-    WidgetType,
+    Margin, Painter, Pos2, Rect, Response, RichText, Role, Sense, Shape, Stroke, StrokeKind, Ui, Vec2, WidgetInfo,
 };
 use std::sync::Arc;
 
@@ -57,6 +56,7 @@ pub fn setup_style(ctx: &egui::Context, fonts: &Arc<Fonts>) {
     v.window_corner_radius = CornerRadius::same(14);
     v.menu_corner_radius = CornerRadius::same(10);
     v.window_stroke = Stroke::new(1.0_f32, p.border);
+    v.handle_shape = egui::style::HandleShape::Circle;
     for w in [&mut v.widgets.inactive, &mut v.widgets.hovered, &mut v.widgets.active, &mut v.widgets.open] {
         w.corner_radius = CornerRadius::same(theme::radius(30.0));
     }
@@ -79,6 +79,8 @@ pub fn setup_style(ctx: &egui::Context, fonts: &Arc<Fonts>) {
     ctx.all_styles_mut(|s| {
         s.visuals = v.clone();
         s.spacing.item_spacing = vec2(6.0, 6.0);
+        // Room between a checkbox or radio button and its text.
+        s.spacing.icon_spacing = 8.0;
         s.spacing.button_padding = vec2(10.0, 5.0);
         s.spacing.slider_width = 110.0;
         s.spacing.interact_size.y = 26.0;
@@ -194,18 +196,40 @@ fn tool_group(ui: &mut Ui, app: &mut EditorApp, group: ToolGroup, labels: bool, 
     }
 }
 
+/// Key of the width the toolbar needs to fit on one row (points).
+pub const TOOLBAR_NEEDED: &str = "toolbar_needed_width";
+
+/// Height of the editor around the canvas when the toolbar is one row: toolbar, property bar
+/// and status bar (measured), for the size of a new window.
+pub fn chrome_height(labels: bool) -> f32 {
+    let toolbar = toolbar_row_height(labels) + 14.0 + 1.0;
+    toolbar + 42.0 + 32.0
+}
+
+/// The narrowest a new window is, so the toolbar fits on one row (a guess; the window widens
+/// on its first frames if the measured toolbar is wider, as with a longer translation).
+pub fn min_window_width(labels: bool) -> f32 {
+    if labels {
+        1460.0
+    } else {
+        1260.0
+    }
+}
+
 /// The height of a toolbar row: a capsule with its buttons.
 fn toolbar_row_height(labels: bool) -> f32 {
     let button = if labels { 46.0 } else { 32.0 };
     button + 2.0 * CAPSULE_MARGIN as f32 + 2.0
 }
 
-pub fn toolbar(app: &mut EditorApp, ctx: &egui::Context) {
+pub fn toolbar(app: &mut EditorApp, ui: &mut egui::Ui) {
+    let ctx = &ui.ctx().clone();
     let labels = app.config.show_tool_labels;
-    egui::TopBottomPanel::top("toolbar")
+    egui::Panel::top("toolbar")
         .frame(egui::Frame::NONE.fill(pal().panel).inner_margin(Margin::symmetric(10, 7)))
-        .show_separator_line(false)
-        .show(ctx, |ui| {
+        // One surface for the toolbar and the property bar, with a hairline between them.
+        .show_separator_line(true)
+        .show(ui, |ui| {
             const GAP: f32 = 3.0;
             const ROW_GAP: f32 = 4.0;
             let row_h = toolbar_row_height(labels);
@@ -216,13 +240,13 @@ pub fn toolbar(app: &mut EditorApp, ctx: &egui::Context) {
             // previous frame), so a longer translation or the "Copied" label cannot make the
             // buttons run over the tools. egui does not wrap groups by itself, so the rows are
             // laid out here, each exactly one capsule high so every group lines up.
-            let right_id = egui::Id::new("toolbar_right_width");
+            let right_id = egui::Id::unique("toolbar_right_width");
             let right = ctx.data(|d| d.get_temp::<f32>(right_id)).unwrap_or(380.0) + 12.0;
             let left_w = (full - right).max(120.0);
             // Room for the text labels of Background / Mockup next to the tools.
             let wide = left_w > if labels { 1000.0 } else { 820.0 };
             let groups = tool_groups();
-            let width_id = |i: usize| egui::Id::new(("toolbar_group_width", i, labels, wide));
+            let width_id = |i: usize| egui::Id::unique(("toolbar_group_width", i, labels, wide));
             let widths: Vec<f32> = groups
                 .iter()
                 .enumerate()
@@ -235,30 +259,37 @@ pub fn toolbar(app: &mut EditorApp, ctx: &egui::Context) {
                 })
                 .collect();
             let rows = pack_rows(&widths, left_w, GAP);
+            // What one row needs: the editor widens a new window to that (`EditorApp::fit_window`).
+            let one_row = widths.iter().sum::<f32>() + GAP * (widths.len().max(1) - 1) as f32 + right + 20.0;
+            ctx.data_mut(|d| d.insert_temp(egui::Id::unique(TOOLBAR_NEEDED), one_row));
             let mut next = 0;
             let mut changed = false;
             for (r, &n) in rows.iter().enumerate() {
-                let rect =
-                    Rect::from_min_size(pos2(origin.x, origin.y + r as f32 * (row_h + ROW_GAP)), vec2(left_w, row_h));
-                ui.allocate_new_ui(
-                    egui::UiBuilder::new().max_rect(rect).layout(Layout::left_to_right(Align::Center)),
-                    |ui| {
-                        ui.spacing_mut().item_spacing = vec2(GAP, 0.0);
-                        for i in next..next + n {
-                            let w = tool_group(ui, app, groups[i], labels, wide).width();
-                            if (w - widths[i]).abs() > 0.5 {
-                                ctx.data_mut(|d| d.insert_temp(width_id(i), w));
-                                changed = true;
-                            }
-                        }
-                    },
-                );
+                // Every group gets a rectangle of exactly one row high at an exact place, so all
+                // capsules share one top and one baseline (egui's own row grew with each group
+                // and centred the later ones lower: a staircase with labels on).
+                let top = origin.y + r as f32 * (row_h + ROW_GAP);
+                let mut x = origin.x;
+                for i in next..next + n {
+                    let rect = Rect::from_min_size(pos2(x, top), vec2(widths[i].max(1.0) + 40.0, row_h));
+                    let w = ui
+                        .scope_builder(
+                            egui::UiBuilder::new().max_rect(rect).layout(Layout::left_to_right(Align::Center)),
+                            |ui| tool_group(ui, app, groups[i], labels, wide).width(),
+                        )
+                        .inner;
+                    if (w - widths[i]).abs() > 0.5 {
+                        ctx.data_mut(|d| d.insert_temp(width_id(i), w));
+                        changed = true;
+                    }
+                    x += w + GAP;
+                }
                 next += n;
             }
 
             // The buttons on the right, on the first row, centred like the groups.
             let right_rect = Rect::from_min_size(origin, vec2(full, row_h));
-            ui.allocate_new_ui(
+            ui.scope_builder(
                 egui::UiBuilder::new().max_rect(right_rect).layout(Layout::right_to_left(Align::Center)),
                 |ui| {
                     let start_x = ui.max_rect().right();
@@ -271,9 +302,21 @@ pub fn toolbar(app: &mut EditorApp, ctx: &egui::Context) {
                     let copy = ui.add(
                         egui::Button::new(RichText::new(copy_text).color(ON_ACCENT).strong())
                             .fill(ACCENT)
-                            .min_size(vec2(84.0, h)),
+                            .min_size(vec2(84.0, h))
+                            .sense(egui::Sense::click_and_drag()),
                     );
-                    if copy.on_hover_text(t("Copy to clipboard (Ctrl+C)")).clicked() {
+                    if copy.drag_started() {
+                        app.drag_out();
+                    }
+                    if copy
+                        .on_hover_text(format!(
+                            "{}\n{}\n{}",
+                            t("Copy to clipboard (Ctrl+C)"),
+                            t("Copy and close: Ctrl+Enter"),
+                            t("Drag into another app to put the screenshot there")
+                        ))
+                        .clicked()
+                    {
                         app.copy(ctx);
                     }
                     if ui
@@ -381,7 +424,7 @@ fn capsule(ui: &mut Ui, add: impl FnOnce(&mut Ui)) -> Rect {
         .corner_radius(CornerRadius::same(CAPSULE_RADIUS))
         .inner_margin(Margin::same(CAPSULE_MARGIN))
         .show(ui, |ui| {
-            ui.horizontal(|ui| {
+            ui.horizontal_centered(|ui| {
                 ui.spacing_mut().item_spacing.x = 2.0;
                 add(ui);
             });
@@ -417,7 +460,7 @@ fn button_colors(ui: &Ui, resp: &Response, selected: bool) -> (Color32, Color32)
 /// Gives a custom-drawn button a name for screen readers, and a focus ring for keyboard users.
 fn accessible(ui: &Ui, resp: &Response, name: &str, selected: bool) {
     let enabled = ui.is_enabled();
-    resp.widget_info(|| WidgetInfo::selected(WidgetType::Button, enabled, selected, name));
+    resp.widget_info(|| WidgetInfo::selected(Role::Button, enabled, selected, name));
     if resp.has_focus() {
         ui.painter().rect_stroke(
             resp.rect.expand(1.0),
@@ -436,7 +479,14 @@ fn icon_button(
     name: &str,
     draw: impl FnOnce(&Painter, Rect, Color32),
 ) -> Response {
-    let size = if label.is_some() { vec2(52.0, 46.0) } else { vec2(34.0, 32.0) };
+    // A label wider than the button (Background, Mockup, longer translations) widens it.
+    let size = match label {
+        Some(l) => {
+            let w = ui.painter().layout_no_wrap(l.to_string(), FontId::proportional(10.5), pal().text).size().x;
+            vec2((w + 14.0).max(52.0), 46.0)
+        }
+        None => vec2(34.0, 32.0),
+    };
     let (rect, resp) = ui.allocate_exact_size(size, Sense::click());
     let (bg, fg) = button_colors(ui, &resp, selected);
     ui.painter().rect_filled(rect, BUTTON_RADIUS, bg);
@@ -538,13 +588,9 @@ fn draw_tool_icon(p: &Painter, r: Rect, tool: Tool, c: Color32) {
             round_line(p, pts, 1.8, c);
         }
         Tool::Text => {
-            p.text(
-                r.center() + vec2(0.0, 1.0),
-                Align2::CENTER_CENTER,
-                "T",
-                FontId::new(r.height() * 1.15, FontFamily::Name("annot_bold".into())),
-                c,
-            );
+            // Drawn, like the "1" of the step tool, so it sits in the middle like the others.
+            round_line(p, vec![at(0.2, 0.16), at(0.8, 0.16)], 2.0, c);
+            round_line(p, vec![at(0.5, 0.16), at(0.5, 0.86)], 2.0, c);
         }
         Tool::Callout => {
             let pts = crate::annot::callout_outline(
@@ -588,13 +634,9 @@ fn draw_tool_icon(p: &Painter, r: Rect, tool: Tool, c: Color32) {
         }
         Tool::Step => {
             p.circle_stroke(r.center(), r.width() * 0.48, s);
-            p.text(
-                r.center() + vec2(0.0, 0.5),
-                Align2::CENTER_CENTER,
-                "1",
-                FontId::new(r.height() * 0.75, FontFamily::Name("annot_bold".into())),
-                c,
-            );
+            // A drawn "1", centred on its own shape: a letter from a font sits where the
+            // font puts it, which was off-centre in the circle.
+            round_line(p, vec![at(0.42, 0.37), at(0.555, 0.27), at(0.555, 0.73)], 1.7, c);
         }
         Tool::Emoji => {
             // A smiley, in the icon color (the real stamps are in color).
@@ -693,25 +735,27 @@ fn draw_mockup_icon(p: &Painter, r: Rect, c: Color32) {
 
 // ---- property bar ---------------------------------------------------------------------------
 
-pub fn property_bar(app: &mut EditorApp, ctx: &egui::Context) {
-    egui::TopBottomPanel::top("props")
-        .frame(egui::Frame::NONE.fill(pal().panel_raised).inner_margin(Margin::symmetric(12, 6)))
+pub fn property_bar(app: &mut EditorApp, ui: &mut egui::Ui) {
+    let ctx = &ui.ctx().clone();
+    egui::Panel::top("props")
+        .frame(egui::Frame::NONE.fill(pal().panel).inner_margin(Margin::symmetric(12, 6)))
         .show_separator_line(false)
-        .show(ctx, |ui| {
+        .show(ui, |ui| {
             ui.horizontal_top(|ui| {
-                // The groups wrap onto a second row instead of being cut off in a narrow window.
+                // The groups wrap onto a second row instead of being cut off in a narrow window
+                // (`group` starts a new row when it would not fit on this one).
                 let w = (ui.available_width() - 40.0).max(100.0);
                 ui.allocate_ui_with_layout(
                     vec2(w, 30.0),
                     Layout::left_to_right(Align::Center).with_main_wrap(true),
                     |ui| {
                         ui.set_min_height(30.0);
-                        ui.spacing_mut().item_spacing = vec2(8.0, 6.0);
+                        ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
                         properties(app, ctx, ui);
                     },
                 );
                 // The shortcuts overview, always in the same place at the right.
-                ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     let r = ui.add(egui::Button::new(RichText::new("?").strong()).min_size(vec2(28.0, 28.0)));
                     if r.on_hover_text(t("Keyboard shortcuts (F1)")).clicked() {
                         app.show_shortcuts = true;
@@ -811,22 +855,31 @@ fn properties(app: &mut EditorApp, ctx: &egui::Context, ui: &mut Ui) {
     }
 }
 
-/// A labelled, boxed group of related controls.
+/// A labelled group of related controls: no box, a muted label and room between groups, so
+/// the colours of the controls stand out. A group that does not fit on the row any more starts
+/// the next one (its width is remembered from the previous frame).
 pub fn group(ui: &mut Ui, label: &str, add: impl FnOnce(&mut Ui)) {
-    egui::Frame::NONE
-        .fill(pal().group)
-        .stroke(Stroke::new(1.0_f32, pal().border))
-        .corner_radius(CornerRadius::same(theme::radius(36.0)))
-        .inner_margin(Margin { left: 10, right: 8, top: 2, bottom: 2 })
-        .show(ui, |ui| {
-            ui.horizontal(|ui| {
-                ui.set_min_height(28.0);
-                ui.spacing_mut().item_spacing.x = 4.0;
-                ui.label(RichText::new(label).family(semibold()).color(pal().text));
-                ui.add_space(6.0);
-                add(ui);
-            });
-        });
+    let id = ui.scope_id().with(("prop_group", label));
+    let known = ui.ctx().data(|d| d.get_temp::<f32>(id));
+    let at_row_start = ui.cursor().min.x <= ui.max_rect().min.x + 1.0;
+    if known.is_some_and(|w| w > ui.available_size_before_wrap().x) && !at_row_start {
+        ui.end_row();
+    }
+    let rect = ui
+        .horizontal(|ui| {
+            ui.set_min_height(28.0);
+            ui.spacing_mut().item_spacing.x = 4.0;
+            ui.label(RichText::new(label).family(semibold()).color(pal().muted));
+            ui.add_space(4.0);
+            add(ui);
+        })
+        .response
+        .rect;
+    if known.is_none_or(|w| (w - rect.width()).abs() > 0.5) {
+        ui.ctx().data_mut(|d| d.insert_temp(id, rect.width()));
+        ui.ctx().request_repaint();
+    }
+    ui.add_space(12.0);
 }
 
 fn hint(ui: &mut Ui, text: &str) {
@@ -876,22 +929,31 @@ fn custom_color(ui: &mut Ui, app: &mut EditorApp, tool: Tool, current: Color32, 
     }
     accessible(ui, &resp, t("Custom color"), custom);
     let popup_id = ui.make_persistent_id(("custom_color", tool.id(), fill));
-    if resp.clone().on_hover_text(t("Custom color")).clicked() {
-        ui.memory_mut(|m| m.toggle_popup(popup_id));
-    }
-    egui::popup_below_widget(ui, popup_id, &resp, egui::PopupCloseBehavior::CloseOnClickOutside, |ui| {
-        ui.set_min_width(220.0);
-        let mut c = if current.a() == 0 { Color32::from_rgba_unmultiplied(255, 255, 255, 160) } else { current };
-        let alpha = if fill { egui::color_picker::Alpha::OnlyBlend } else { egui::color_picker::Alpha::Opaque };
-        if egui::color_picker::color_picker_color32(ui, &mut c, alpha) {
-            app.apply_style(tool, |s| if fill { s.fill = c } else { s.stroke = c });
-        }
-        ui.add_space(4.0);
-        if ui.button(format!("\u{1F4A7} {}", t("Pick from screenshot"))).clicked() {
-            ui.memory_mut(|m| m.close_popup());
-            app.start_eyedropper(EyeTarget { tool, fill });
-        }
-    });
+    let resp = resp.on_hover_text(t("Custom color"));
+    egui::Popup::from_toggle_button_response(&resp)
+        .id(popup_id)
+        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+        .layout(Layout::top_down_justified(Align::Min))
+        .show(|ui| {
+            ui.set_min_width(220.0);
+            let mut c = if current.a() == 0 { Color32::from_rgba_unmultiplied(255, 255, 255, 160) } else { current };
+            let alpha = if fill { egui::color_picker::Alpha::OnlyBlend } else { egui::color_picker::Alpha::Opaque };
+            if egui::color_picker::color_picker_color32(ui, &mut c, alpha) {
+                app.apply_style(tool, |s| if fill { s.fill = c } else { s.stroke = c });
+            }
+            ui.add_space(4.0);
+            // The same pipette as the eyedropper button next to the colors.
+            let icon = egui::IdSalt::new("pick_icon");
+            let pick =
+                egui::Button::new((egui::Atom::custom(icon, vec2(14.0, 14.0)), t("Pick from screenshot"))).atom_ui(ui);
+            if let Some(r) = pick.rect(icon) {
+                draw_eyedropper(ui.painter(), r, ui.style().interact(&pick.response).text_color());
+            }
+            if pick.response.clicked() {
+                ui.close();
+                app.start_eyedropper(EyeTarget { tool, fill });
+            }
+        });
     let picking = app.eyedropper == Some(EyeTarget { tool, fill });
     let (r, eye) = ui.allocate_exact_size(vec2(22.0, 22.0), Sense::click());
     let (bg, fg) = button_colors(ui, &eye, picking);
@@ -1018,20 +1080,21 @@ fn emoji_picker(ui: &mut Ui, ctx: &egui::Context, app: &mut EditorApp, current: 
     }
     let resp = ui.add(egui::Button::new(t("More...")).min_size(vec2(0.0, 26.0)));
     let popup_id = ui.make_persistent_id("emoji_more");
-    if resp.clicked() {
-        ui.memory_mut(|m| m.toggle_popup(popup_id));
-    }
-    egui::popup_below_widget(ui, popup_id, &resp, egui::PopupCloseBehavior::CloseOnClickOutside, |ui| {
-        ui.set_width(9.0 * 30.0);
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing = vec2(4.0, 4.0);
-            for (id, ..) in all {
-                if emoji_button(ui, ctx, app, id, *id == current) {
-                    ui.memory_mut(|m| m.close_popup());
+    egui::Popup::from_toggle_button_response(&resp)
+        .id(popup_id)
+        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+        .layout(Layout::top_down_justified(Align::Min))
+        .show(|ui| {
+            ui.set_width(9.0 * 30.0);
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = vec2(4.0, 4.0);
+                for (id, ..) in all {
+                    if emoji_button(ui, ctx, app, id, *id == current) {
+                        ui.close();
+                    }
                 }
-            }
+            });
         });
-    });
 }
 
 /// One stamp in the picker; true when clicked.
@@ -1073,7 +1136,7 @@ fn stamp_size(ui: &mut Ui, app: &mut EditorApp, style: Style) {
         .filter(|a| matches!(a.kind, Kind::Emoji(_)))
         .map(|a| a.rect().width().min(a.rect().height()).round());
     let mut v = sel.unwrap_or(style.font_size);
-    if ui.add(egui::Slider::new(&mut v, 16.0..=400.0).step_by(1.0).suffix(" px")).changed() {
+    if ui.add(egui::Slider::new(&mut v, 16.0..=400.0).step_by(1.0).suffix(" px").fixed_decimals(0)).changed() {
         app.styles[Tool::Emoji.index()].font_size = v;
         if let Some(id) = app.selected.filter(|_| sel.is_some()) {
             if let Some(a) = app.get_mut(id) {
@@ -1151,7 +1214,7 @@ fn swatch(ui: &mut Ui, c: Color32, selected: bool) -> Response {
     }
     let [r, g, b, _] = c.to_array();
     let name = format!("#{r:02X}{g:02X}{b:02X}");
-    resp.widget_info(|| WidgetInfo::selected(WidgetType::RadioButton, true, selected, &name));
+    resp.widget_info(|| WidgetInfo::selected(Role::RadioButton, true, selected, &name));
     resp
 }
 
@@ -1166,20 +1229,20 @@ fn no_fill_swatch(ui: &mut Ui, selected: bool) -> Response {
         [rect.center() + vec2(-4.6, 4.6), rect.center() + vec2(4.6, -4.6)],
         Stroke::new(1.5_f32, Color32::from_rgb(239, 68, 68)),
     );
-    resp.widget_info(|| WidgetInfo::selected(WidgetType::RadioButton, true, selected, t("No fill")));
+    resp.widget_info(|| WidgetInfo::selected(Role::RadioButton, true, selected, t("No fill")));
     resp
 }
 
 fn width_slider(ui: &mut Ui, app: &mut EditorApp, tool: Tool, style: Style) {
     let mut w = style.width;
-    if ui.add(egui::Slider::new(&mut w, 0.0..=30.0).step_by(1.0).suffix(" px")).changed() {
+    if ui.add(egui::Slider::new(&mut w, 0.0..=30.0).step_by(1.0).suffix(" px").fixed_decimals(0)).changed() {
         app.apply_style(tool, |s| s.width = w);
     }
 }
 
 fn size_slider(ui: &mut Ui, app: &mut EditorApp, tool: Tool, style: Style) {
     let mut v = style.font_size;
-    if ui.add(egui::Slider::new(&mut v, 8.0..=160.0).step_by(1.0).suffix(" px")).changed() {
+    if ui.add(egui::Slider::new(&mut v, 8.0..=160.0).step_by(1.0).suffix(" px").fixed_decimals(0)).changed() {
         app.apply_style(tool, |s| s.font_size = v);
     }
 }
@@ -1230,9 +1293,10 @@ fn redact_props(ui: &mut Ui, ctx: &egui::Context, app: &mut EditorApp, style: St
 fn find_private_button(ui: &mut Ui, ctx: &egui::Context, app: &mut EditorApp) {
     if ui
         .button(t("Find private info"))
-        .on_hover_text(t(
-            "Reads the text and suggests what to hide: e-mail addresses, phone numbers, IBANs, card numbers, \
-             keys and passwords",
+        .on_hover_text(format!(
+            "{} (Ctrl+F)",
+            t("Reads the text and suggests what to hide: e-mail addresses, phone numbers, IBANs, card numbers, \
+             keys and passwords")
         ))
         .clicked()
     {
@@ -1290,19 +1354,20 @@ fn text_props(ui: &mut Ui, ctx: &egui::Context, app: &mut EditorApp) {
 
 // ---- status bar ----------------------------------------------------------------------------
 
-pub fn status_bar(app: &mut EditorApp, ctx: &egui::Context) {
-    egui::TopBottomPanel::bottom("status")
+pub fn status_bar(app: &mut EditorApp, ui: &mut egui::Ui) {
+    let ctx = &ui.ctx().clone();
+    egui::Panel::bottom("status")
         .frame(egui::Frame::NONE.fill(pal().panel).inner_margin(Margin::symmetric(12, 3)))
         .show_separator_line(false)
-        .show(ctx, |ui| {
+        .show(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 10.0;
                 let muted = pal().muted;
                 let v = app.view_rect();
                 let size = match (app.frame_layout(), app.frame.aspect.fixed_size()) {
-                    (Some(_), Some((w, h))) if app.frame.background_on => tf("{0} x {1} px (framed)", &[&w, &h]),
-                    (Some(l), _) => tf("{0} x {1} px (framed)", &[&l.size.x, &l.size.y]),
-                    _ => format!("{} x {} px", v.width(), v.height()),
+                    (Some(_), Some((w, h))) if app.frame.background_on => tf("{0} \u{d7} {1} px (framed)", &[&w, &h]),
+                    (Some(l), _) => tf("{0} \u{d7} {1} px (framed)", &[&l.size.x, &l.size.y]),
+                    _ => format!("{} \u{d7} {} px", v.width(), v.height()),
                 };
                 ui.label(RichText::new(size).color(muted).small());
                 status_divider(ui);
@@ -1330,6 +1395,17 @@ pub fn status_bar(app: &mut EditorApp, ctx: &egui::Context) {
                     } else if app.unsaved {
                         ui.label(RichText::new(t("Not copied or saved yet")).color(muted).small());
                     }
+                    // Private info was found while the text was read: one click hides it.
+                    if !app.found.is_empty() && app.privacy.is_none() {
+                        let n = app.found.len();
+                        if ui
+                            .link(RichText::new(tf("Private info found: {0}", &[&n])).small())
+                            .on_hover_text(t("Show what to hide (Ctrl+F)"))
+                            .clicked()
+                        {
+                            app.find_private(ctx);
+                        }
+                    }
                     if app.eyedropper.is_some() {
                         ui.label(
                             RichText::new(t("Click in the screenshot to take its color. Esc cancels."))
@@ -1351,38 +1427,56 @@ fn status_divider(ui: &mut Ui) {
 }
 
 /// Messages (copied, saved, errors) as a pill at the bottom center of the canvas.
-pub fn toast_overlay(app: &mut EditorApp, ctx: &egui::Context) {
+pub fn toast_overlay(app: &mut EditorApp, ctx: &egui::Context, area: Rect) {
     let Some(toast) = &app.toast else { return };
+    let life = if toast.file.is_some() { 7.0 } else { 4.0 };
     let age = toast.at.elapsed().as_secs_f32();
-    let alpha = if age > 3.4 { ((4.0 - age) / 0.6).clamp(0.0, 1.0) } else { 1.0 };
-    let area = ctx.available_rect();
+    let alpha = if age > life - 0.6 { ((life - age) / 0.6).clamp(0.0, 1.0) } else { 1.0 };
     let (fill, fg) = if toast.error { (pal().error, Color32::WHITE) } else { (theme::INK, Color32::WHITE) };
-    egui::Area::new(egui::Id::new("toast"))
+    let (text, error, file) = (toast.text.clone(), toast.error, toast.file.clone());
+    let mut hovered = false;
+    egui::Area::new(egui::Id::unique("toast"))
         .order(egui::Order::Foreground)
-        .anchor(Align2::CENTER_BOTTOM, vec2(0.0, -(ctx.screen_rect().bottom() - area.bottom()) - 18.0))
-        .interactable(false)
+        .anchor(Align2::CENTER_BOTTOM, vec2(0.0, -(ctx.content_rect().bottom() - area.bottom()) - 18.0))
+        .interactable(file.is_some())
         .show(ctx, |ui| {
-            egui::Frame::NONE
+            let frame = egui::Frame::NONE
                 .fill(fill.gamma_multiply(alpha))
-                .stroke(Stroke::new(1.0_f32, if toast.error { fill } else { ACCENT }.gamma_multiply(alpha)))
+                .stroke(Stroke::new(1.0_f32, if error { fill } else { ACCENT }.gamma_multiply(alpha)))
                 .corner_radius(CornerRadius::same(18))
                 .inner_margin(Margin::symmetric(16, 8))
                 .show(ui, |ui| {
                     ui.horizontal(|ui| {
-                        if !toast.error {
+                        if !error {
                             ui.label(RichText::new("\u{2714}").color(ACCENT.gamma_multiply(alpha)));
                         }
-                        ui.label(RichText::new(&toast.text).color(fg.gamma_multiply(alpha)));
+                        ui.label(RichText::new(&text).color(fg.gamma_multiply(alpha)));
+                        if let Some(file) = &file {
+                            let b = egui::Button::new(
+                                RichText::new(t("Show in folder")).color(ON_ACCENT.gamma_multiply(alpha)).strong(),
+                            )
+                            .fill(ACCENT.gamma_multiply(alpha));
+                            if ui.add(b).clicked() {
+                                crate::platform::show_in_folder(file);
+                            }
+                        }
                     });
                 });
+            hovered = frame.response.contains_pointer();
         });
+    // Not gone while the mouse is on it.
+    if hovered {
+        if let Some(toast) = &mut app.toast {
+            toast.at = std::time::Instant::now();
+        }
+    }
 }
 
 // ---- dialogs ---------------------------------------------------------------------------------
 
 fn dim(ctx: &egui::Context) {
-    let screen = ctx.screen_rect();
-    ctx.layer_painter(egui::LayerId::new(egui::Order::Middle, egui::Id::new("dim"))).rect_filled(
+    let screen = ctx.content_rect();
+    ctx.layer_painter(egui::LayerId::new(egui::Order::Middle, egui::Id::unique("dim"))).rect_filled(
         screen,
         0.0,
         Color32::from_black_alpha(120),
@@ -1478,7 +1572,7 @@ pub fn shortcuts_window(app: &mut EditorApp, ctx: &egui::Context) {
                     }
                 });
                 section(&mut cols[1], t("Editing"));
-                let rows: [(&str, &str); 20] = [
+                let rows: [(&str, &str); 24] = [
                     ("Ctrl", t("Hold: select / move with any tool")),
                     ("Shift", t("While drawing: straight lines, squares")),
                     ("Del", t("Delete the selection")),
@@ -1487,6 +1581,10 @@ pub fn shortcuts_window(app: &mut EditorApp, ctx: &egui::Context) {
                     ("Ctrl+Z", t("Undo")),
                     ("Ctrl+Y", t("Redo")),
                     ("Ctrl+C", t("Copy to clipboard")),
+                    ("Ctrl+Enter", t("Copy and close the editor")),
+                    ("Ctrl+V", t("Paste a picture as an object")),
+                    ("Ctrl+D", t("Duplicate the selection")),
+                    ("Ctrl+F", t("Find private info")),
                     ("Ctrl+A", t("Select all text (OCR tool)")),
                     ("Ctrl+S", t("Save to the screenshots folder")),
                     ("Ctrl+Shift+S", t("Save as")),
@@ -1580,11 +1678,54 @@ mod tests {
             let ctx = egui::Context::default();
             setup_style(&ctx, &Fonts::load());
             let input = egui::RawInput { system_theme: Some(system), ..Default::default() };
-            let _ = ctx.run(input, |_| {});
-            let style = ctx.style();
+            // No renderer here to take the font texture: drop it on purpose (egui checks).
+            ctx.run_ui(input, |_| {}).textures_delta.clear();
+            let style = ctx.global_style();
             assert_eq!(style.visuals.selection.bg_fill, ACCENT, "{system:?}");
             assert_eq!(style.visuals.panel_fill, pal().panel, "{system:?}");
             assert_eq!(style.spacing.interact_size.y, 26.0, "{system:?}");
         }
     }
+}
+
+/// A small triangle with softly rounded corners, pointing down, turned by `angle` (radians,
+/// clockwise): the arrow of drop-down lists and of sections that fold open, matching the
+/// rounded line icons instead of egui's sharp one.
+pub fn soft_triangle(painter: &egui::Painter, rect: Rect, angle: f32, color: Color32) {
+    let (c, w, h) = (rect.center(), rect.width(), rect.height());
+    let corners = [
+        egui::pos2(c.x - w / 2.0, c.y - h / 2.0),
+        egui::pos2(c.x + w / 2.0, c.y - h / 2.0),
+        egui::pos2(c.x, c.y + h / 2.0),
+    ];
+    let rot = egui::emath::Rot2::from_angle(angle);
+    let corners = corners.map(|p| c + rot * (p - c));
+    // Each corner cut off and replaced by a curve through it: about a fifth of the side.
+    let r = w.min(h) * 0.3;
+    let mut points = Vec::new();
+    for i in 0..3 {
+        let (prev, v, next) = (corners[(i + 2) % 3], corners[i], corners[(i + 1) % 3]);
+        let a = v + (prev - v).normalized() * r;
+        let b = v + (next - v).normalized() * r;
+        for k in 0..=6 {
+            let t = k as f32 / 6.0;
+            let p = a.to_vec2() * (1.0 - t) * (1.0 - t) + v.to_vec2() * 2.0 * t * (1.0 - t) + b.to_vec2() * t * t;
+            points.push(p.to_pos2());
+        }
+    }
+    painter.add(egui::Shape::convex_polygon(points, color, egui::Stroke::NONE));
+}
+
+/// `ComboBox::icon`: the soft triangle.
+pub fn combo_icon(ui: &egui::Ui, rect: Rect, visuals: &egui::style::WidgetVisuals, _open: bool) {
+    let r = Rect::from_center_size(rect.center(), vec2(rect.width() * 0.62, rect.height() * 0.42));
+    soft_triangle(ui.painter(), r, 0.0, visuals.fg_stroke.color);
+}
+
+/// `CollapsingHeader::icon`: the soft triangle, pointing right when closed and down when open.
+pub fn collapsing_icon(ui: &mut egui::Ui, openness: f32, response: &egui::Response) {
+    let visuals = ui.style().interact(response);
+    let rect = Rect::from_center_size(response.rect.center(), response.rect.size() * 0.8);
+    let angle = egui::remap(openness, 0.0..=1.0, -std::f32::consts::TAU * 0.25..=0.0);
+    soft_triangle(ui.painter(), rect, angle, visuals.fg_stroke.color);
 }

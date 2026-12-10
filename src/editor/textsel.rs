@@ -280,7 +280,7 @@ impl EditorApp {
 
 /// A pill at the top of the canvas while the text is being read.
 pub fn reading_pill(ctx: &egui::Context, canvas: Rect) {
-    egui::Area::new(egui::Id::new("ocr_reading"))
+    egui::Area::new(egui::Id::unique("ocr_reading"))
         .order(egui::Order::Foreground)
         .fixed_pos(pos2(canvas.center().x, canvas.top() + 14.0))
         .pivot(Align2::CENTER_TOP)
@@ -302,7 +302,7 @@ pub fn reading_pill(ctx: &egui::Context, canvas: Rect) {
 
 /// The private info that was found, in a bar under the property bar (so it never covers the
 /// screenshot): what was found, the redaction mode, and Hide / Cancel.
-pub fn privacy_bar(app: &mut EditorApp, ctx: &egui::Context) {
+pub fn privacy_bar(app: &mut EditorApp, ui: &mut egui::Ui) {
     let Some(p) = &app.privacy else { return };
     let total = p.findings.len();
     let on = p.on.iter().filter(|o| **o).count();
@@ -314,7 +314,7 @@ pub fn privacy_bar(app: &mut EditorApp, ctx: &egui::Context) {
     counts.sort_by_key(|(_, n)| std::cmp::Reverse(*n));
     let mut apply = false;
     let mut cancel = false;
-    egui::TopBottomPanel::top("privacy")
+    egui::Panel::top("privacy")
         .frame(
             egui::Frame::NONE
                 .fill(pal().panel)
@@ -322,7 +322,7 @@ pub fn privacy_bar(app: &mut EditorApp, ctx: &egui::Context) {
                 .inner_margin(Margin::symmetric(12, 6)),
         )
         .show_separator_line(false)
-        .show(ctx, |ui| {
+        .show(ui, |ui| {
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing = vec2(8.0, 6.0);
                 ui.label(RichText::new(tf("Found {0} items that look private", &[&total])).strong().color(pal().text));
@@ -380,7 +380,7 @@ pub fn selection_actions(app: &mut EditorApp, ctx: &egui::Context, sel: Rect, ca
     let mut copy = false;
     let mut plain = false;
     let mut hide = false;
-    egui::Area::new(egui::Id::new("text_actions")).order(egui::Order::Foreground).fixed_pos(pos).show(ctx, |ui| {
+    egui::Area::new(egui::Id::unique("text_actions")).order(egui::Order::Foreground).fixed_pos(pos).show(ctx, |ui| {
         egui::Frame::NONE
             .fill(pal().panel)
             .stroke(Stroke::new(1.0_f32, pal().border))

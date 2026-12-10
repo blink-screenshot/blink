@@ -36,7 +36,7 @@ use std::sync::mpsc::Receiver;
 use windows_sys::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows_sys::Win32::Graphics::Gdi::{
     AlphaBlend, BeginPaint, BitBlt, CreateCompatibleBitmap, CreateCompatibleDC, CreateDIBSection, CreatePen,
-    CreateRoundRectRgn, CreateSolidBrush, DeleteDC, DeleteObject, EndPaint, FillRect, GetDC, GetStockObject,
+    CreateRoundRectRgn, CreateSolidBrush, DeleteDC, DeleteObject, EndPaint, FillRect, GetDC, GetPixel, GetStockObject,
     InvalidateRect, ReleaseDC, RoundRect, SelectClipRgn, SelectObject, SetStretchBltMode, StretchBlt, AC_SRC_ALPHA,
     AC_SRC_OVER, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, BLENDFUNCTION, COLORONCOLOR, DIB_RGB_COLORS, HBITMAP, HDC,
     HGDIOBJ, NULL_BRUSH, PAINTSTRUCT, PS_SOLID, SRCCOPY,
@@ -118,7 +118,6 @@ const fn hex(c: u32) -> COLORREF {
     rgb((c >> 16) as u8, (c >> 8) as u8, c as u8)
 }
 const ACCENT: COLORREF = hex(theme::hex::ACCENT);
-const SCROLL: COLORREF = hex(theme::hex::SIGNAL);
 const RECORD: COLORREF = hex(theme::hex::RECORD);
 const PANEL: COLORREF = hex(theme::hex::INK);
 
@@ -193,6 +192,8 @@ struct State {
     edit: Option<Edit>,
     /// The area of the last screenshot (client coordinates), for L.
     last: Option<IRect>,
+    /// C copied the colour under the mouse: which one, while the loupe says so.
+    copied_color: Option<String>,
 }
 
 thread_local! {
@@ -268,6 +269,8 @@ pub fn select(shot: &Shot, windows: Vec<WinInfo>, mode: Mode, opts: &Options) ->
         let mut pt = POINT { x: 0, y: 0 };
         GetCursorPos(&mut pt);
         let scale = monitor_at(pt).map_or(1.0, |m| m.2).max(1.0);
+        let monitor_w = monitor_at(pt).map_or(r.w, |m| m.0.right - m.0.left);
+        let compact = capture_bar::Layout::compact_for(scale, capture_bar::fonts(), monitor_w);
         let (bright, dim) = match (bright, dim) {
             (Some(bright), Some(dim)) => (bright, dim),
             (bright, dim) => {
@@ -289,11 +292,12 @@ pub fn select(shot: &Shot, windows: Vec<WinInfo>, mode: Mode, opts: &Options) ->
             windows,
             children: HashMap::new(),
             mode,
-            bar: capture_bar::Layout::new(mode, scale, capture_bar::fonts()),
+            bar: capture_bar::Layout::build(mode, scale, capture_bar::fonts(), compact),
             bar_hover: None,
             bar_pos: None,
             bar_grab: None,
             magnifier: opts.magnifier,
+            copied_color: None,
             press: None,
             dragging: false,
             cur: (pt.x - r.x, pt.y - r.y),
@@ -569,7 +573,6 @@ fn monitor_rect_at(s: &State, x: i32, y: i32) -> IRect {
 /// The color of the selection in the current mode.
 fn mode_color(mode: Mode) -> COLORREF {
     match mode {
-        Mode::Scroll => SCROLL,
         Mode::Record => RECORD,
         _ => ACCENT,
     }
@@ -1202,7 +1205,16 @@ unsafe fn decorations(s: &State, dc: HDC, draw: bool) -> Vec<IRect> {
             }
         }
         regions.push(frame);
-        let coords = format!("{}, {}", cx + s.origin.0, cy + s.origin.1);
+        // The colour of the pixel under the mouse next to its position; C copies it.
+        let hex = pixel_hex(s, cx, cy);
+        let coords = match (&s.copied_color, &hex) {
+            (Some(c), Some(h)) if c == h => tf("{0} copied", &[h]),
+            // Says how to copy it, or nobody finds out.
+            (_, Some(h)) => {
+                format!("{}, {}  \u{b7}  {h}  ({})", cx + s.origin.0, cy + s.origin.1, t("Press C to copy HEX"))
+            }
+            _ => format!("{}, {}", cx + s.origin.0, cy + s.origin.1),
+        };
         if let Some(label) = capture_bar::label(&coords, DARK.panel, Some(DARK.border), DARK.muted, sc, fonts) {
             let (lx, ly) = (mx, my + size + (6.0 * sc) as i32);
             if draw {
@@ -1212,6 +1224,16 @@ unsafe fn decorations(s: &State, dc: HDC, draw: bool) -> Vec<IRect> {
         }
     }
     regions
+}
+
+/// `#RRGGBB` of the frozen screen at `(x, y)` (client coordinates).
+unsafe fn pixel_hex(s: &State, x: i32, y: i32) -> Option<String> {
+    let c = GetPixel(s.bright.dc, x, y);
+    // CLR_INVALID: outside the bitmap.
+    if c == 0xFFFF_FFFF {
+        return None;
+    }
+    Some(format!("#{:02X}{:02X}{:02X}", c & 0xFF, (c >> 8) & 0xFF, (c >> 16) & 0xFF))
 }
 
 unsafe fn paint(hwnd: HWND) {
@@ -1276,7 +1298,7 @@ fn set_mode(s: &mut State, mode: Mode) {
         // The lit-up text comes and goes with text mode.
         s.redraw_all = s.mode == Mode::Text || mode == Mode::Text;
         s.mode = mode;
-        s.bar = capture_bar::Layout::new(mode, s.scale, capture_bar::fonts());
+        s.bar = capture_bar::Layout::build(mode, s.scale, capture_bar::fonts(), s.bar.compact);
         if mode == Mode::Text {
             start_reading(s);
         }
@@ -1533,6 +1555,18 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                 0x52 => {
                     let next = if s.mode == Mode::Record { Mode::Region } else { Mode::Record };
                     set_mode(s, next);
+                }
+                // W: back to region / window from any mode.
+                0x57 => set_mode(s, Mode::Region),
+                // C: copy the colour under the mouse (with the loupe on), as #RRGGBB.
+                0x43 if s.magnifier => {
+                    let (x, y) = s.cur;
+                    if let Some(hex) = unsafe { pixel_hex(s, x, y) } {
+                        if crate::imageio::copy_text_to_clipboard(&hex).is_ok() {
+                            s.copied_color = Some(hex);
+                            s.redraw_all = true;
+                        }
+                    }
                 }
                 // Space: next mode. Ignore auto-repeat so holding it down does not spin through.
                 0x20 if lp & (1 << 30) == 0 => set_mode(s, s.mode.next()),

@@ -10,7 +10,7 @@ pub fn map_file(_path: &std::path::Path) -> Option<&'static [u8]> {
     None
 }
 
-pub fn run_resident() -> Result<(), String> {
+pub fn run_resident(_capture: Option<super::CaptureKind>) -> Result<(), String> {
     Err("The tray/capture part of Blink only runs on Windows. Use --open <file> to try the editor.".into())
 }
 
@@ -61,7 +61,28 @@ pub fn print_screen_opens_snipping() -> bool {
 
 pub fn open_keyboard_settings() {}
 
-pub fn request_capture() -> bool {
+/// Tells the tray a screenshot was saved: Windows only.
+pub fn notify_saved(_path: &std::path::Path) {}
+
+/// Opens the folder of `file`.
+pub fn show_in_folder(file: &std::path::Path) {
+    if let Some(dir) = file.parent() {
+        open_folder(dir);
+    }
+}
+
+/// Dragging a screenshot into another app: Windows only.
+pub fn drag_file(_img: &image::RgbaImage, _name: &str) -> Option<std::path::PathBuf> {
+    None
+}
+
+pub fn drag_out_file(_file: std::path::PathBuf) -> std::sync::mpsc::Receiver<Result<bool, String>> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    let _ = tx.send(Ok(false));
+    rx
+}
+
+pub fn request_capture(_kind: super::CaptureKind) -> bool {
     false
 }
 

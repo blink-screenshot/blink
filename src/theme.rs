@@ -25,8 +25,6 @@ pub mod hex {
     pub const ACCENT_DIM: u32 = 0xE04C95;
     /// Deeper pink, readable as text on the light panels.
     pub const ACCENT_DEEP: u32 = 0xC41A63;
-    /// Scrolling capture.
-    pub const SIGNAL: u32 = 0x22D3EE;
     /// Screen recording: the mode, the frame around the recorded area and the tray dot. Red,
     /// as recording is everywhere; kept apart from the pink accent and the coral of errors.
     pub const RECORD: u32 = 0xFF3333;
@@ -194,15 +192,9 @@ mod tests {
     }
 
     #[test]
-    fn signal_colors_are_readable_with_ink_on_top() {
-        assert!(contrast(INK, c(hex::SIGNAL)) >= 7.0, "{}", contrast(INK, c(hex::SIGNAL)));
-    }
-
-    #[test]
     fn recording_red_is_readable_and_stands_apart() {
         assert!(contrast(INK, RECORD) >= 4.5, "{}", contrast(INK, RECORD));
         assert!(distance(RECORD, ACCENT) >= 80.0, "{}", distance(RECORD, ACCENT));
-        assert!(distance(RECORD, c(hex::SIGNAL)) >= 150.0);
         // The red only appears on dark surfaces (the overlay, the recording bar, the tray), next
         // to the dark theme's coral; the light theme's dark red error never sits beside it.
         assert!(distance(RECORD, DARK.error) >= 80.0, "{}", distance(RECORD, DARK.error));
@@ -217,7 +209,6 @@ mod tests {
                 assert!(distance(ACCENT, status) >= 80.0, "{status:?} dark={}: {}", p.dark, distance(ACCENT, status));
             }
         }
-        assert!(distance(ACCENT, c(hex::SIGNAL)) >= 150.0);
     }
 
     #[test]

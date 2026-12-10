@@ -260,6 +260,8 @@ pub struct Toast {
     pub text: String,
     pub at: Instant,
     pub error: bool,
+    /// A saved file: the message offers to show it in its folder.
+    pub file: Option<PathBuf>,
 }
 
 /// Which color the eyedropper sets.
@@ -286,8 +288,9 @@ pub struct EditorApp {
     pub emoji: String,
     /// Emoji rasterized for the picker and the live preview.
     emoji_tex: HashMap<String, TextureHandle>,
-    /// The captured mouse pointer as a texture (for the live preview while dragging it).
-    pointer_tex: Option<(Arc<RgbaImage>, TextureHandle)>,
+    /// Image objects (the captured mouse pointer, pasted pictures) as textures, for the live
+    /// preview while dragging them.
+    pointer_tex: Vec<(Arc<RgbaImage>, TextureHandle)>,
     pub selected: Option<u64>,
     drag: Drag,
     tiles: Vec<Tile>,
@@ -349,6 +352,14 @@ pub struct EditorApp {
     pub privacy: Option<textsel::Privacy>,
     /// Private info in the read text (found once, when the text is read).
     pub found: Vec<crate::sensitive::Finding>,
+    /// Frames drawn so far: the first few settle the window's size and the starting zoom.
+    frames: u32,
+    /// The screenshot has been copied or saved (here, or by the tray right after the capture).
+    delivered: bool,
+    /// A drag into another app that is still going on.
+    drag_out: Option<std::sync::mpsc::Receiver<Result<bool, String>>>,
+    /// The side panel was open on the previous frame (the window widens when it opens).
+    panel_was_open: bool,
 }
 
 pub fn run(img: RgbaImage, source: Option<PathBuf>) -> Result<(), String> {
@@ -372,16 +383,20 @@ pub fn run_with(
     let scale = mon.map_or(1.0, |m| m.scale);
     let (work_w, work_h) =
         mon.map_or((1600.0, 1000.0), |m| (m.work_width as f32 / scale, m.work_height as f32 / scale));
-    // Chrome around the canvas: toolbar + property bar + status bar.
-    let chrome = Vec2::new(32.0, 130.0);
+    // Chrome around the canvas: toolbar + property bar + status bar, and the canvas's margin
+    // (canvas::show keeps 20 points free on every side). Too little here and an image that
+    // would fit at 100% opens a few percent smaller, which blurs it.
+    let labels = Config::load().show_tool_labels;
+    let margin = 40.0 + 2.0;
+    let chrome = Vec2::new(margin, ui::chrome_height(labels) + margin);
     let want = Vec2::new(img.width() as f32 / scale, img.height() as f32 / scale) + chrome;
     let max = Vec2::new(work_w * 0.94, work_h * 0.94);
     let maximize = want.x > max.x || want.y > max.y;
-    let size = want.min(max).max(Vec2::new(900.0, 480.0)).min(Vec2::new(work_w, work_h));
+    let size = want.min(max).max(Vec2::new(ui::min_window_width(labels), 480.0)).min(Vec2::new(work_w, work_h));
 
     let title = match &source {
         Some(p) => format!("Blink - {}", p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()),
-        None => format!("Blink - {} x {}", img.width(), img.height()),
+        None => format!("Blink - {} \u{d7} {}", img.width(), img.height()),
     };
     let icon = eframe::icon_data::from_png_bytes(include_bytes!("../../assets/blink.png")).ok();
     let mut viewport = egui::ViewportBuilder::default()
@@ -394,7 +409,18 @@ pub fn run_with(
         viewport = viewport.with_icon(Arc::new(icon));
     }
     let options = eframe::NativeOptions { viewport, centered: true, ..Default::default() };
+    // The image waits here until the window exists: when no window can be made (no OpenGL 2.0,
+    // as on some virtual machines and remote desktops) it is still here to be put on the
+    // clipboard, so the capture is not lost.
+    let slot = Arc::new(std::sync::Mutex::new(Some(img)));
+    let waiting = slot.clone();
+    let from_file = source.is_some();
     let phys = ((size.x * scale) as i32, (size.y * scale) as i32);
+    // A new capture the tray has put on the clipboard already: nothing to lose on Esc.
+    let tray_copied = source.is_none() && {
+        let c = Config::load();
+        c.after_capture_copy && !c.after_capture_ask
+    };
     eframe::run_native(
         "Blink",
         options,
@@ -411,8 +437,10 @@ pub fn run_with(
             }
             #[cfg(not(windows))]
             let _ = (phys, maximize, light);
+            let img = waiting.lock().ok().and_then(|mut s| s.take()).ok_or("no image")?;
             let mut app = EditorApp::new(cc, img);
             app.meta = meta;
+            app.delivered = tray_copied;
             if let Some(p) = pointer {
                 app.add_pointer(&cc.egui_ctx, p);
             }
@@ -422,7 +450,18 @@ pub fn run_with(
             Ok(Box::new(app))
         }),
     )
-    .map_err(|e| tf("Could not open the editor window: {0}", &[&e]))
+    .map_err(|e| {
+        let left = slot.lock().ok().and_then(|mut s| s.take());
+        match left {
+            Some(img) if !from_file && imageio::copy_to_clipboard(&img).is_ok() => tf(
+                "The editor cannot start on this computer: it needs OpenGL 2.0, which virtual \
+                 machines and remote desktops often lack. Your screenshot is on the clipboard, \
+                 and under History in the tray menu.\n\n({0})",
+                &[&e],
+            ),
+            _ => tf("Could not open the editor window: {0}", &[&e]),
+        }
+    })
 }
 
 fn default_styles() -> [Style; TOOLS] {
@@ -477,7 +516,7 @@ impl EditorApp {
                 .filter(|e| crate::emoji::exists(e))
                 .unwrap_or_else(|| crate::emoji::DEFAULT.into()),
             emoji_tex: HashMap::new(),
-            pointer_tex: None,
+            pointer_tex: Vec::new(),
             selected: None,
             drag: Drag::None,
             tiles: Vec::new(),
@@ -518,7 +557,16 @@ impl EditorApp {
             text_sel: Vec::new(),
             privacy: None,
             found: Vec::new(),
+            frames: 0,
+            panel_was_open: false,
+            delivered: false,
+            drag_out: None,
         };
+        if app.config.remember_frame {
+            // For those who put every screenshot on a background: start with the last one on.
+            app.frame.background_on = prefs.background_on;
+            app.frame.mockup_on = prefs.mockup_on;
+        }
         app.prefs_saved = app.prefs_snapshot();
         app
     }
@@ -532,6 +580,8 @@ impl EditorApp {
             shape: Some(self.shape),
             emoji: Some(self.emoji.clone()),
             panel_collapsed: self.panel_collapsed,
+            background_on: self.frame.background_on,
+            mockup_on: self.frame.mockup_on,
         }
     }
 
@@ -787,7 +837,7 @@ impl EditorApp {
     }
 
     pub fn toast(&mut self, text: impl Into<String>, error: bool) {
-        self.toast = Some(Toast { text: text.into(), at: Instant::now(), error });
+        self.toast = Some(Toast { text: text.into(), at: Instant::now(), error, file: None });
     }
 
     /// "Copied" shows on the Copy button.
@@ -800,6 +850,7 @@ impl EditorApp {
         match imageio::copy_to_clipboard(&self.export()) {
             Ok(()) => {
                 self.unsaved = false;
+                self.delivered = true;
                 self.copied_at = Some(Instant::now());
                 self.toast(t("Copied to clipboard"), false);
                 if self.config.close_editor_after_copy {
@@ -807,6 +858,15 @@ impl EditorApp {
                 }
             }
             Err(e) => self.toast(tf("Copy failed: {0}", &[&e]), true),
+        }
+    }
+
+    /// Ctrl+Enter: copy, and close the editor when that worked. The quickest way out after
+    /// drawing an arrow.
+    pub fn copy_and_close(&mut self, ctx: &egui::Context) {
+        self.copy(ctx);
+        if self.just_copied() {
+            self.close_now(ctx);
         }
     }
 
@@ -861,10 +921,21 @@ impl EditorApp {
         match imageio::save_image(&path, &img, fmt, self.config.jpg_quality) {
             Ok(()) => {
                 self.unsaved = false;
-                self.toast(tf("Saved {0}", &[&path.display()]), false);
-                self.last_saved = Some(path);
+                self.delivered = true;
+                self.toast = Some(Toast {
+                    text: tf("Saved {0}", &[&path.display()]),
+                    at: Instant::now(),
+                    error: false,
+                    file: Some(path.clone()),
+                });
                 if self.config.close_editor_after_save {
+                    // The message here is gone with the editor: the tray shows a notification
+                    // that opens the folder instead.
+                    crate::platform::notify_saved(&path);
+                    self.last_saved = Some(path);
                     self.close_now(ctx);
+                } else {
+                    self.last_saved = Some(path);
                 }
             }
             Err(e) => self.toast(e, true),
@@ -885,12 +956,16 @@ impl EditorApp {
         }
     }
 
-    /// Esc with nothing to cancel: close, after asking (unless the user turned that off).
+    /// Esc with nothing to cancel: close. It asks only when something would be lost: drawn
+    /// annotations that were not copied or saved (the unsaved-changes question), or, with "Ask
+    /// before Esc closes the editor" on, a screenshot that went nowhere yet. Once it is copied
+    /// or saved (here, or by the tray after the capture) Esc closes straight away, like the
+    /// window's close button; the capture is in History anyway.
     fn escape_close(&mut self, ctx: &egui::Context) {
         if self.unsaved && !self.doc.anns.is_empty() {
             // The unsaved-changes question already asks.
             self.confirm_close = true;
-        } else if self.config.confirm_escape_close {
+        } else if self.config.confirm_escape_close && !self.delivered {
             self.dont_ask_escape = false;
             self.confirm_escape = true;
         } else {
@@ -973,12 +1048,123 @@ impl EditorApp {
         let b = a + Vec2::new(img.width() as f32, img.height() as f32);
         let id = self.new_id();
         self.doc.anns.push(Annotation { id, kind: Kind::Pointer(img.clone()), a, b, style: Style::default() });
-        self.pointer_tex = Some((img, tex));
+        self.pointer_tex.push((img, tex));
         self.invalidate();
     }
 
     pub fn pointer_tex_id(&self, img: &Arc<RgbaImage>) -> Option<egui::TextureId> {
-        self.pointer_tex.as_ref().filter(|(i, _)| Arc::ptr_eq(i, img)).map(|(_, t)| t.id())
+        self.pointer_tex.iter().find(|(i, _)| Arc::ptr_eq(i, img)).map(|(_, t)| t.id())
+    }
+
+    /// Ctrl+V: the picture on the clipboard (or a copied image file) as an object in the middle
+    /// of what is visible, selected so it can be moved straight away. One undo step.
+    pub fn paste_image(&mut self, ctx: &egui::Context) {
+        match imageio::image_from_clipboard() {
+            Ok(img) => self.add_image_object(ctx, img),
+            Err(e) => self.toast(e, true),
+        }
+    }
+
+    /// Image files dropped on the editor (from Explorer, a browser) become objects, like a
+    /// pasted picture.
+    pub fn drop_files(&mut self, ctx: &egui::Context, files: Vec<egui::DroppedFileHandle>) {
+        for f in files {
+            match imageio::load_image_file(f.path()) {
+                Ok(img) => self.add_image_object(ctx, img),
+                Err(e) => self.toast(e, true),
+            }
+        }
+    }
+
+    /// Drags the finished screenshot into another app as a PNG file. Started from the Copy
+    /// button: dragging it instead of clicking.
+    pub fn drag_out(&mut self) {
+        self.finish_text_edit();
+        let img = self.export();
+        let path = self.config.next_output_path_for(&self.meta.sized(img.width(), img.height()));
+        let name = path.file_stem().map_or_else(|| "Blink".to_string(), |s| s.to_string_lossy().into_owned());
+        match crate::platform::drag_file(&img, &name) {
+            Some(file) => self.drag_out = Some(crate::platform::drag_out_file(file)),
+            None => self.toast(tf("Dragging did not work: {0}", &[&t("the image could not be written")]), true),
+        }
+    }
+
+    /// The outcome of a drag started with `drag_out`, once it is known.
+    fn poll_drag(&mut self, ctx: &egui::Context) {
+        let Some(rx) = &self.drag_out else { return };
+        match rx.try_recv() {
+            Ok(Ok(dropped)) => {
+                self.drag_out = None;
+                if dropped {
+                    self.delivered = true;
+                    self.unsaved = false;
+                }
+            }
+            Ok(Err(e)) => {
+                self.drag_out = None;
+                self.toast(tf("Dragging did not work: {0}", &[&e]), true);
+            }
+            Err(std::sync::mpsc::TryRecvError::Empty) => {
+                ctx.request_repaint_after(std::time::Duration::from_millis(100))
+            }
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => self.drag_out = None,
+        }
+    }
+
+    fn add_image_object(&mut self, ctx: &egui::Context, img: image::RgbaImage) {
+        if img.width() == 0 || img.height() == 0 {
+            return;
+        }
+        self.finish_text_edit();
+        // Larger than the screenshot: shrunk to fit in it.
+        let view = self.view_rect();
+        let k = (view.width() * 0.9 / img.width() as f32).min(view.height() * 0.9 / img.height() as f32).min(1.0);
+        let size = Vec2::new(img.width() as f32 * k, img.height() as f32 * k);
+        let tex = ctx.load_texture(
+            format!("pasted{}", self.next_id),
+            egui::ColorImage::from_rgba_unmultiplied([img.width() as usize, img.height() as usize], img.as_raw()),
+            egui::TextureOptions::LINEAR,
+        );
+        let img = Arc::new(img);
+        self.checkpoint();
+        let id = self.new_id();
+        let a = view.center() - size / 2.0;
+        self.doc.anns.push(Annotation {
+            id,
+            kind: Kind::Pointer(img.clone()),
+            a,
+            b: a + size,
+            style: Style::default(),
+        });
+        self.pointer_tex.push((img, tex));
+        self.selected = Some(id);
+        self.tool = Tool::Select;
+        self.invalidate();
+    }
+
+    /// Ctrl+D: a copy of the selection a little lower and to the right, selected.
+    pub fn duplicate_selected(&mut self) {
+        let Some(src) = self.selected.and_then(|id| self.get(id)).cloned() else { return };
+        self.finish_text_edit();
+        self.checkpoint();
+        let id = self.new_id();
+        let mut copy = src;
+        copy.id = id;
+        copy.translate(Vec2::splat(16.0));
+        // A numbered step counts on.
+        if let Kind::Step(n) = &mut copy.kind {
+            *n = self
+                .doc
+                .anns
+                .iter()
+                .filter_map(|a| if let Kind::Step(m) = a.kind { Some(m) } else { None })
+                .max()
+                .unwrap_or(0)
+                + 1;
+        }
+        self.doc.anns.push(copy);
+        self.selected = Some(id);
+        self.invalidate();
     }
 
     pub fn emoji_tex_id(&self, id: &str) -> Option<egui::TextureId> {
@@ -1018,18 +1204,24 @@ impl EditorApp {
             return;
         }
         // Esc on an open popup (color picker, stamps) only closes that popup.
-        let popup = ctx.memory(|m| m.any_popup_open());
-        let typing = self.text_edit.is_some() || ctx.wants_keyboard_input() || popup;
+        let popup = ctx.any_popup_open();
+        let typing = self.text_edit.is_some() || ctx.egui_wants_keyboard_input() || popup;
         self.space_down = !typing && ctx.input(|i| i.key_down(egui::Key::Space));
         // Use the modifiers carried by each key event, not the live modifier state, so
         // quick key combinations are never missed.
+        let dropped = ctx.input(|i| i.raw.dropped_files.clone());
+        if !dropped.is_empty() {
+            self.drop_files(ctx, dropped);
+        }
         let mut presses: Vec<(egui::Key, egui::Modifiers)> = Vec::new();
         let mut copy = false;
+        let mut paste = false;
         ctx.input(|i| {
             for e in &i.events {
                 match e {
                     egui::Event::Key { key, pressed: true, modifiers, .. } => presses.push((*key, *modifiers)),
                     egui::Event::Copy => copy = true,
+                    egui::Event::Paste(_) | egui::Event::PasteImage(_) => paste = true,
                     _ => {}
                 }
             }
@@ -1043,6 +1235,9 @@ impl EditorApp {
         }
         if typing {
             return;
+        }
+        if paste {
+            self.paste_image(ctx);
         }
         if copy {
             // With text selected in the text tool, Ctrl+C copies that text.
@@ -1062,6 +1257,10 @@ impl EditorApp {
                     Key::S if m.shift => self.save_as(ctx),
                     Key::S => self.save_quick(ctx),
                     Key::P => self.pin(),
+                    Key::Enter => self.copy_and_close(ctx),
+                    Key::C if m.shift => self.copy_and_close(ctx),
+                    Key::D => self.duplicate_selected(),
+                    Key::F => self.find_private(ctx),
                     Key::Num0 => {
                         self.zoom = None;
                         self.pan = Vec2::ZERO;
@@ -1136,10 +1335,9 @@ impl EditorApp {
         }
     }
 
-    fn update_texture(&mut self, ctx: &egui::Context) {
+    /// `canvas`: what is left after the toolbars and the side panel.
+    fn update_texture(&mut self, ctx: &egui::Context, canvas: egui::Vec2) {
         let ppp = ctx.pixels_per_point();
-        // What is left after the toolbars and the side panel: the canvas of this frame.
-        let canvas = ctx.available_rect().size();
         let layout = self.frame_layout();
         if let (Some((_, _, have)), Some(l)) = (&self.frame_tex, &layout) {
             let want = self.preview_scale(l, ppp, canvas);
@@ -1233,6 +1431,51 @@ impl EditorApp {
     }
 }
 
+impl EditorApp {
+    /// The first frames of a new window: widen it until the toolbar fits on one row, and show
+    /// the image at 100% when fitting would only shrink it a little (at 85% and up the rest
+    /// can be panned; a slightly shrunk screenshot just looks blurry). Later: widen the window
+    /// by the side panel when it opens, if the screen has room, so the image keeps its size.
+    fn fit_window(&mut self, ctx: &egui::Context) {
+        self.frames = self.frames.saturating_add(1);
+        let (inner, monitor, maximized) = ctx.input(|i| {
+            let v = i.viewport();
+            (v.inner_rect.map(|r| r.size()), v.monitor_size, v.maximized.unwrap_or(false))
+        });
+        let panel_open = self.frame.active() && !self.panel_collapsed;
+        let opened = panel_open && !self.panel_was_open && self.frames > 3;
+        self.panel_was_open = panel_open;
+        let (Some(inner), Some(monitor)) = (inner, monitor) else { return };
+        if maximized {
+            return;
+        }
+        let room = monitor.x * 0.94;
+        if self.frames <= 4 {
+            let need = ctx.data(|d| d.get_temp::<f32>(egui::Id::unique(ui::TOOLBAR_NEEDED))).unwrap_or(0.0).ceil();
+            if need > inner.x + 1.0 && inner.x < room {
+                ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(Vec2::new(need.min(room), inner.y)));
+            }
+        }
+        if self.frames == 5 && self.zoom.is_none() {
+            let canvas = ctx.data(|d| d.get_temp::<Vec2>(egui::Id::unique(canvas::CANVAS_SIZE)));
+            let doc = self.frame_layout().map_or(self.view_rect().size(), |l| l.size);
+            if let Some(canvas) = canvas {
+                let ppp = ctx.pixels_per_point();
+                let fit = ((canvas.x - 40.0) / doc.x).min((canvas.y - 40.0) / doc.y) * ppp;
+                if (0.85..1.0).contains(&fit) {
+                    self.zoom = Some(1.0 / ppp);
+                }
+            }
+        }
+        if opened {
+            let want = inner.x + frame_ui::PANEL_WIDTH;
+            if want <= room {
+                ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(Vec2::new(want, inner.y)));
+            }
+        }
+    }
+}
+
 /// The `w` x `h` part of a premultiplied pixmap at `x`, `y` as an egui image, copied once
 /// (straight into the image's own pixels, without a copy in between).
 pub(crate) fn texture_image(pm: &tiny_skia::Pixmap, x: usize, y: usize, w: usize, h: usize) -> egui::ColorImage {
@@ -1246,7 +1489,7 @@ pub(crate) fn texture_image(pm: &tiny_skia::Pixmap, x: usize, y: usize, w: usize
                 .map(|p| egui::Color32::from_rgba_premultiplied(p[0], p[1], p[2], p[3])),
         );
     }
-    egui::ColorImage { size: [w, h], pixels }
+    egui::ColorImage::new([w, h], pixels)
 }
 
 impl eframe::App for EditorApp {
@@ -1254,7 +1497,10 @@ impl eframe::App for EditorApp {
         crate::theme::pal().canvas.to_normalized_gamma_f32()
     }
 
-    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        let ctx = &ui.ctx().clone();
+        self.fit_window(ctx);
+        self.poll_drag(ctx);
         if ctx.input(|i| i.viewport().close_requested()) && !self.allow_close {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
             self.request_close(ctx);
@@ -1267,12 +1513,12 @@ impl eframe::App for EditorApp {
         }
         self.poll_ocr(ctx);
         self.handle_shortcuts(ctx);
-        ui::toolbar(self, ctx);
-        ui::property_bar(self, ctx);
-        textsel::privacy_bar(self, ctx);
-        ui::status_bar(self, ctx);
+        ui::toolbar(self, ui);
+        ui::property_bar(self, ui);
+        textsel::privacy_bar(self, ui);
+        ui::status_bar(self, ui);
         if self.frame.active() {
-            frame_ui::panel(self, ctx);
+            frame_ui::panel(self, ui);
         }
         if self.doc.crop != self.thumb_crop {
             // The background previews show the (cropped) screenshot.
@@ -1291,8 +1537,10 @@ impl eframe::App for EditorApp {
         for id in ids {
             self.emoji_texture(ctx, &id);
         }
-        self.update_texture(ctx);
-        canvas::show(self, ctx);
+        // What is left after the toolbars and the side panel: the canvas of this frame.
+        let canvas_rect = ui.available_rect_before_wrap();
+        self.update_texture(ctx, canvas_rect.size());
+        canvas::show(self, ui);
         if self.confirm_close {
             ui::confirm_close_dialog(self, ctx);
         }
@@ -1302,7 +1550,7 @@ impl eframe::App for EditorApp {
         if self.show_shortcuts {
             ui::shortcuts_window(self, ctx);
         }
-        ui::toast_overlay(self, ctx);
+        ui::toast_overlay(self, ctx, canvas_rect);
         if let Some(at) = self.copied_at {
             if at.elapsed().as_secs_f32() > 1.6 {
                 self.copied_at = None;
@@ -1311,7 +1559,9 @@ impl eframe::App for EditorApp {
             }
         }
         if let Some(t) = &self.toast {
-            if t.at.elapsed().as_secs_f32() > 4.0 {
+            // With a button in it, it stays a little longer.
+            let life = if t.file.is_some() { 7.0 } else { 4.0 };
+            if t.at.elapsed().as_secs_f32() > life {
                 self.toast = None;
             } else {
                 ctx.request_repaint_after(std::time::Duration::from_millis(250));
@@ -1326,7 +1576,7 @@ pub fn setup_theme(ctx: &egui::Context) {
     ui::setup_style(ctx, &Fonts::load());
 }
 
-pub use ui::{brand_header, logo_texture};
+pub use ui::{brand_header, collapsing_icon, combo_icon, logo_texture};
 
 /// Matches the title bar of a window to the theme (Windows).
 pub fn style_title_bar(cc: &eframe::CreationContext<'_>) {

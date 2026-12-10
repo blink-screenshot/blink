@@ -141,6 +141,8 @@ fn frame_compose_is_unchanged() {
             mockup_on: true,
             background_on: true,
             device: Some("macbook-pro-14".into()),
+            // Fixed, so these digests check drawing and not the Auto choice.
+            fit: frame::Fit::Fill,
             ..Default::default()
         },
         FrameSettings {
