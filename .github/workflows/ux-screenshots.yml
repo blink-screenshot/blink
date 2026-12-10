@@ -20,7 +20,7 @@ jobs:
       - name: Build
         run: cargo build --release
       - name: Install dxcam
-        run: python -m pip install dxcam pillow numpy
+        run: python -m pip install dxcam pillow numpy opencv-python-headless
       - name: Screenshots
         shell: pwsh
         run: ./ux/shots.ps1

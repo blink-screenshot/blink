@@ -13,7 +13,18 @@ while not os.path.exists(os.path.join(out, "stop.req")):
     for f in os.listdir(out):
         if f.endswith(".req") and f != "stop.req":
             name = f[:-4]
-            frame = cam.get_latest_frame()
+            frame = None
+            for _ in range(20):
+                try:
+                    frame = cam.get_latest_frame()
+                except Exception as e:
+                    log.write(f"error {name}: {e}\n"); log.flush()
+                if frame is not None:
+                    break
+                time.sleep(0.05)
+            if frame is None:
+                os.remove(os.path.join(out, f))
+                continue
             Image.fromarray(frame).save(os.path.join(out, name + "-dda.png"))
             os.remove(os.path.join(out, f))
             log.write(f"grabbed {name}\n"); log.flush()
