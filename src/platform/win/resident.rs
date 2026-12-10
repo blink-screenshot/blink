@@ -116,6 +116,9 @@ enum Action {
     Repeat,
     /// Copies the screenshot of the current notification (not a menu item).
     CopyCapture,
+    /// Opens the folder of the screenshot that was just saved, with it selected (not a menu
+    /// item; which file: `SAVED_FILE`).
+    ShowSaved,
 }
 
 /// Menu ids of the History submenu: `HISTORY_BASE + index`.
@@ -160,6 +163,8 @@ thread_local! {
     static BALLOON_CLICK: Cell<Option<Action>> = const { Cell::new(None) };
     /// The screenshot the current balloon is about (a raw temp file), for `EditCapture`.
     static BALLOON_IMAGE: RefCell<Option<PathBuf>> = const { RefCell::new(None) };
+    /// The screenshot that was saved last, for `ShowSaved`.
+    static SAVED_FILE: RefCell<Option<PathBuf>> = const { RefCell::new(None) };
     /// Where on the screen that screenshot was taken (its top left, physical pixels), so
     /// "Pin" can put it back on that spot.
     static BALLOON_ORIGIN: Cell<Option<(i32, i32)>> = const { Cell::new(None) };
@@ -447,6 +452,14 @@ fn balloon(hwnd: HWND, title: &str, text: &str, warning: bool) {
     }
 }
 
+/// "Screenshot saved" (or `title`): clicking it opens the folder with the file selected.
+fn saved_notice(hwnd: HWND, title: &str, file: PathBuf) {
+    let text = format!("{}\n{}", tf("Saved as {0}", &[&file.display()]), t("Click to show it in its folder."));
+    balloon(hwnd, title, &text, false);
+    BALLOON_CLICK.with(|c| c.set(Some(Action::ShowSaved)));
+    SAVED_FILE.with(|c| *c.borrow_mut() = Some(file));
+}
+
 /// Removes Blink's notification from the screen (an empty text does that).
 fn hide_balloon(hwnd: HWND) {
     BALLOON_CLICK.with(|c| c.set(None));
@@ -474,6 +487,8 @@ fn show_capture_toast(
 ) -> bool {
     let edit = Action::EditCapture as u32;
     let mut buttons = vec![Button::new(t("Edit"), edit)];
+    // Saved: a click on the notification shows the file in its folder; Edit stays a button.
+    let click = if saved { Action::ShowSaved as u32 } else { edit };
     if !copied {
         buttons.push(Button::new(t("Copy"), Action::CopyCapture as u32));
     }
@@ -491,7 +506,7 @@ fn show_capture_toast(
     }
     // A toast shows at most five buttons.
     buttons.truncate(5);
-    let shown = show_toast_with_image(hwnd, title, text, edit, &buttons, thumb.as_deref());
+    let shown = show_toast_with_image(hwnd, title, text, click, &buttons, thumb.as_deref());
     if shown {
         TOAST_THUMB.with(|c| *c.borrow_mut() = thumb);
     } else if let Some(p) = thumb {
@@ -1375,6 +1390,8 @@ fn deliver(hwnd: HWND, img: RgbaImage, pointer: Option<Pointer>, at: Option<(i32
         match imageio::save_image(&path, out, c.format, c.jpg_quality) {
             Ok(()) => {
                 lines.push(tf("Saved as {0}", &[&path.display()]));
+                lines.push(t("Click to show it in its folder.").to_string());
+                SAVED_FILE.with(|c| *c.borrow_mut() = Some(path.clone()));
                 saved = true;
             }
             Err(e) => {
@@ -1431,11 +1448,14 @@ fn deliver(hwnd: HWND, img: RgbaImage, pointer: Option<Pointer>, at: Option<(i32
         BALLOON_META.with(|c| *c.borrow_mut() = meta);
         return;
     }
-    // No toast possible: the balloon can only be clicked, which opens the editor.
-    // First: the text is cut off at 255 characters, and a saved path can be long.
-    lines.insert(0, t("Click to open it in the editor.").to_string());
+    // No toast possible: the balloon can only be clicked, which opens the editor (or, once
+    // saved, the folder). First: the text is cut off at 255 characters, and a saved path can
+    // be long.
+    if !saved {
+        lines.insert(0, t("Click to open it in the editor.").to_string());
+    }
     balloon(hwnd, title, &lines.join("\n"), warning);
-    BALLOON_CLICK.with(|c| c.set(Some(Action::EditCapture)));
+    BALLOON_CLICK.with(|c| c.set(Some(if saved { Action::ShowSaved } else { Action::EditCapture })));
     BALLOON_IMAGE.with(|c| *c.borrow_mut() = Some(path));
     BALLOON_META.with(|c| *c.borrow_mut() = meta);
 }
@@ -1559,7 +1579,7 @@ fn save_capture(hwnd: HWND) {
     match result {
         Ok(out) => {
             std::fs::remove_file(&path).ok();
-            balloon(hwnd, t("Screenshot saved"), &tf("Saved as {0}", &[&out.display()]), false);
+            saved_notice(hwnd, t("Screenshot saved"), out);
         }
         Err(e) => {
             spawn_self(&["--edit-raw", &path.display().to_string()]);
@@ -1813,6 +1833,12 @@ fn run_action(hwnd: HWND, action: Action, from_menu: bool) {
             std::fs::create_dir_all(&dir).ok();
             super::open_folder_newest(&dir);
         }
+        Action::ShowSaved => {
+            if let Some(file) = SAVED_FILE.with(|c| c.borrow().clone()) {
+                super::show_in_folder(&file);
+            }
+            hide_capture_toast();
+        }
         Action::Settings => spawn_self(&["--settings"]),
         Action::WhatsNew => spawn_self(&["--settings", "whats-new"]),
         Action::Update => spawn_self(&["--update"]),
@@ -1911,11 +1937,17 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
         WM_COPYDATA => {
             // A pin asked for by the editor (see `super::pin_in_resident`).
             let cds = &*(lp as *const COPYDATASTRUCT);
-            if cds.dwData != super::PIN_COPYDATA || cds.lpData.is_null() {
+            if cds.lpData.is_null() || (cds.dwData != super::PIN_COPYDATA && cds.dwData != super::SAVED_COPYDATA) {
                 return DefWindowProcW(hwnd, msg, wp, lp);
             }
             let units = std::slice::from_raw_parts(cds.lpData as *const u16, cds.cbData as usize / 2);
-            pin_request(hwnd, &String::from_utf16_lossy(units));
+            let text = String::from_utf16_lossy(units);
+            if cds.dwData == super::SAVED_COPYDATA {
+                // Save as on a notification, done by another process.
+                saved_notice(hwnd, t("Screenshot saved"), PathBuf::from(text));
+            } else {
+                pin_request(hwnd, &text);
+            }
             1
         }
         OPEN_SETTINGS_MSG => {
@@ -1931,6 +1963,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                     a if a == Action::SaveCaptureAs as usize => run_action(hwnd, Action::SaveCaptureAs, false),
                     a if a == Action::PinCapture as usize => run_action(hwnd, Action::PinCapture, false),
                     a if a == Action::CopyCapture as usize => run_action(hwnd, Action::CopyCapture, false),
+                    a if a == Action::ShowSaved as usize => run_action(hwnd, Action::ShowSaved, false),
                     a if a == Action::EditCaptureText as usize => run_action(hwnd, Action::EditCaptureText, false),
                     a if a == Action::EditRecording as usize => run_action(hwnd, Action::EditRecording, false),
                     a if a == Action::RecordingGif as usize => run_action(hwnd, Action::RecordingGif, false),

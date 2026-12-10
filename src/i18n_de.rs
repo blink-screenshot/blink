@@ -685,4 +685,5 @@ pub const DE: &[(&str, &str)] = &[
     ("Press C to copy HEX", "Drücke C, um HEX zu kopieren"),
     ("Dragging did not work: {0}", "Ziehen hat nicht geklappt: {0}"),
     ("the image could not be written", "das Bild konnte nicht geschrieben werden"),
+    ("Click to show it in its folder.", "Klicke, um ihn in seinem Ordner zu zeigen."),
 ];

@@ -685,4 +685,5 @@ pub const NL: &[(&str, &str)] = &[
     ("Press C to copy HEX", "Druk op C om HEX te kopiëren"),
     ("Dragging did not work: {0}", "Slepen is niet gelukt: {0}"),
     ("the image could not be written", "de afbeelding kon niet worden weggeschreven"),
+    ("Click to show it in its folder.", "Klik om hem in zijn map te tonen."),
 ];

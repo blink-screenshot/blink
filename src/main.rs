@@ -120,7 +120,11 @@ fn main() {
                         Some(out) => {
                             let fmt = imageio::format_from_path(&out, c.format);
                             match imageio::save_image(&out, &img, fmt, c.jpg_quality) {
-                                Ok(()) => Ok(()),
+                                Ok(()) => {
+                                    // A notification that opens the folder when clicked.
+                                    platform::notify_saved(&out);
+                                    Ok(())
+                                }
                                 Err(e) => {
                                     platform::show_error("Blink", &e);
                                     std::fs::remove_file(&raw).ok();

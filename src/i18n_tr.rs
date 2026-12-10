@@ -684,4 +684,5 @@ pub const TR: &[(&str, &str)] = &[
     ("Press C to copy HEX", "HEX'i kopyalamak için C'ye basın"),
     ("Dragging did not work: {0}", "Sürükleme çalışmadı: {0}"),
     ("the image could not be written", "görüntü yazılamadı"),
+    ("Click to show it in its folder.", "Klasöründe göstermek için tıklayın."),
 ];

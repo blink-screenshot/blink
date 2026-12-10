@@ -61,6 +61,9 @@ pub fn print_screen_opens_snipping() -> bool {
 
 pub fn open_keyboard_settings() {}
 
+/// Tells the tray a screenshot was saved: Windows only.
+pub fn notify_saved(_path: &std::path::Path) {}
+
 /// Dragging a screenshot into another app: Windows only.
 pub fn drag_file(_img: &image::RgbaImage, _name: &str) -> Option<std::path::PathBuf> {
     None

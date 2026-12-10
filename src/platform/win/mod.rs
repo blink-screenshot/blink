@@ -303,6 +303,29 @@ pub fn place_pin_window(hwnd: isize, at: Option<(i32, i32)>, bar_px: i32) {
 
 /// `WM_COPYDATA` id of a pin request ("BlPn").
 pub(crate) const PIN_COPYDATA: usize = 0x426C_506E;
+/// `WM_COPYDATA` id of "a screenshot was saved here" ("BlSv"), from Save as on a notification.
+pub(crate) const SAVED_COPYDATA: usize = 0x426C_5376;
+
+/// Tells the tray that a screenshot was saved to `path`: it shows a notification that opens
+/// its folder when clicked. Nothing happens when the tray is not running.
+pub fn notify_saved(path: &Path) {
+    use windows_sys::Win32::System::DataExchange::COPYDATASTRUCT;
+    use windows_sys::Win32::UI::WindowsAndMessaging::{SendMessageW, WM_COPYDATA};
+    let class = wide(RESIDENT_CLASS);
+    let units: Vec<u16> = path.display().to_string().encode_utf16().collect();
+    unsafe {
+        let tray = FindWindowW(class.as_ptr(), std::ptr::null());
+        if tray.is_null() {
+            return;
+        }
+        let cds = COPYDATASTRUCT {
+            dwData: SAVED_COPYDATA,
+            cbData: (units.len() * 2) as u32,
+            lpData: units.as_ptr() as *mut std::ffi::c_void,
+        };
+        SendMessageW(tray, WM_COPYDATA, 0, &cds as *const COPYDATASTRUCT as isize);
+    }
+}
 
 /// Asks the tray to pin the screenshot in a raw file (it deletes the file): it shows pins
 /// itself, at once. False when the tray is not running; the file is then left alone.
@@ -399,7 +422,14 @@ pub(crate) fn open_url(url: &str) {
 /// folder, so instead the newest file is selected, which also scrolls it into view.
 pub fn open_folder_newest(dir: &Path) {
     let Some(file) = crate::naming::newest_file(dir) else { return open_folder(dir) };
-    let dir = dir.to_path_buf();
+    show_in_folder(&file);
+}
+
+/// Opens the folder of `file` in Explorer with the file selected (just the folder if that
+/// does not work, for example when the file was moved since).
+pub fn show_in_folder(file: &Path) {
+    let Some(dir) = file.parent().map(Path::to_path_buf) else { return };
+    let file = file.to_path_buf();
     // Shell calls need COM: on a thread of their own, so the caller's thread is not touched.
     std::thread::spawn(move || {
         use windows_sys::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_APARTMENTTHREADED};
