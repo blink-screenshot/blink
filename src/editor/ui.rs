@@ -79,6 +79,8 @@ pub fn setup_style(ctx: &egui::Context, fonts: &Arc<Fonts>) {
     ctx.all_styles_mut(|s| {
         s.visuals = v.clone();
         s.spacing.item_spacing = vec2(6.0, 6.0);
+        // Room between a checkbox or radio button and its text.
+        s.spacing.icon_spacing = 8.0;
         s.spacing.button_padding = vec2(10.0, 5.0);
         s.spacing.slider_width = 110.0;
         s.spacing.interact_size.y = 26.0;
@@ -1673,4 +1675,46 @@ mod tests {
             assert_eq!(style.spacing.interact_size.y, 26.0, "{system:?}");
         }
     }
+}
+
+/// A small triangle with softly rounded corners, pointing down, turned by `angle` (radians,
+/// clockwise): the arrow of drop-down lists and of sections that fold open, matching the
+/// rounded line icons instead of egui's sharp one.
+pub fn soft_triangle(painter: &egui::Painter, rect: Rect, angle: f32, color: Color32) {
+    let (c, w, h) = (rect.center(), rect.width(), rect.height());
+    let corners = [
+        egui::pos2(c.x - w / 2.0, c.y - h / 2.0),
+        egui::pos2(c.x + w / 2.0, c.y - h / 2.0),
+        egui::pos2(c.x, c.y + h / 2.0),
+    ];
+    let rot = egui::emath::Rot2::from_angle(angle);
+    let corners = corners.map(|p| c + rot * (p - c));
+    // Each corner cut off and replaced by a curve through it: about a fifth of the side.
+    let r = w.min(h) * 0.3;
+    let mut points = Vec::new();
+    for i in 0..3 {
+        let (prev, v, next) = (corners[(i + 2) % 3], corners[i], corners[(i + 1) % 3]);
+        let a = v + (prev - v).normalized() * r;
+        let b = v + (next - v).normalized() * r;
+        for k in 0..=6 {
+            let t = k as f32 / 6.0;
+            let p = a.to_vec2() * (1.0 - t) * (1.0 - t) + v.to_vec2() * 2.0 * t * (1.0 - t) + b.to_vec2() * t * t;
+            points.push(p.to_pos2());
+        }
+    }
+    painter.add(egui::Shape::convex_polygon(points, color, egui::Stroke::NONE));
+}
+
+/// `ComboBox::icon`: the soft triangle.
+pub fn combo_icon(ui: &egui::Ui, rect: Rect, visuals: &egui::style::WidgetVisuals, _open: bool) {
+    let r = Rect::from_center_size(rect.center(), vec2(rect.width() * 0.62, rect.height() * 0.42));
+    soft_triangle(ui.painter(), r, 0.0, visuals.fg_stroke.color);
+}
+
+/// `CollapsingHeader::icon`: the soft triangle, pointing right when closed and down when open.
+pub fn collapsing_icon(ui: &mut egui::Ui, openness: f32, response: &egui::Response) {
+    let visuals = ui.style().interact(response);
+    let rect = Rect::from_center_size(response.rect.center(), response.rect.size() * 0.8);
+    let angle = egui::remap(openness, 0.0..=1.0, -std::f32::consts::TAU * 0.25..=0.0);
+    soft_triangle(ui.painter(), rect, angle, visuals.fg_stroke.color);
 }

@@ -257,17 +257,21 @@ fn background_section(app: &mut EditorApp, ctx: &egui::Context, ui: &mut Ui) {
     };
     let current =
         if f.aspect.fixed_size().is_some() { label(f.aspect) } else { t("None (use the shape above)").to_string() };
-    egui::ComboBox::from_id_salt("size_preset").width(260.0).selected_text(current).show_ui(ui, |ui| {
-        let mut none = f.aspect.fixed_size().is_none();
-        if ui.selectable_label(none, t("None (use the shape above)")).clicked() && !none {
-            f.aspect = Aspect::Auto;
-            none = true;
-        }
-        let _ = none;
-        for a in Aspect::SIZES {
-            ui.selectable_value(&mut f.aspect, a, label(a));
-        }
-    });
+    egui::ComboBox::from_id_salt("size_preset")
+        .icon(crate::editor::combo_icon)
+        .width(260.0)
+        .selected_text(current)
+        .show_ui(ui, |ui| {
+            let mut none = f.aspect.fixed_size().is_none();
+            if ui.selectable_label(none, t("None (use the shape above)")).clicked() && !none {
+                f.aspect = Aspect::Auto;
+                none = true;
+            }
+            let _ = none;
+            for a in Aspect::SIZES {
+                ui.selectable_value(&mut f.aspect, a, label(a));
+            }
+        });
 }
 
 fn shadow_slider(ui: &mut Ui, f: &mut frame::FrameSettings) {
@@ -299,18 +303,23 @@ fn mockup_section(app: &mut EditorApp, ui: &mut Ui) {
         None => tf("Auto: {0}", &[&auto.display_name()]),
         Some(_) => current.display_name().to_string(),
     };
-    egui::ComboBox::from_id_salt("device").width(260.0).height(420.0).selected_text(selected_text).show_ui(ui, |ui| {
-        ui.selectable_value(&mut f.device, None, tf("Auto (best match: {0})", &[&auto.display_name()]));
-        let mut group: Option<Group> = None;
-        for d in DEVICES {
-            if group != Some(d.group) {
-                group = Some(d.group);
-                ui.add_space(4.0);
-                ui.label(RichText::new(t(d.group.name())).color(pal().muted).small());
+    egui::ComboBox::from_id_salt("device")
+        .icon(crate::editor::combo_icon)
+        .width(260.0)
+        .height(420.0)
+        .selected_text(selected_text)
+        .show_ui(ui, |ui| {
+            ui.selectable_value(&mut f.device, None, tf("Auto (best match: {0})", &[&auto.display_name()]));
+            let mut group: Option<Group> = None;
+            for d in DEVICES {
+                if group != Some(d.group) {
+                    group = Some(d.group);
+                    ui.add_space(4.0);
+                    ui.label(RichText::new(t(d.group.name())).color(pal().muted).small());
+                }
+                ui.selectable_value(&mut f.device, Some(d.id.to_string()), d.label());
             }
-            ui.selectable_value(&mut f.device, Some(d.id.to_string()), d.label());
-        }
-    });
+        });
 
     if current.rotatable {
         row_label(ui, t("Orientation"));

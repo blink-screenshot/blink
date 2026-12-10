@@ -354,6 +354,8 @@ pub struct EditorApp {
     frames: u32,
     /// The screenshot has been copied or saved (here, or by the tray right after the capture).
     delivered: bool,
+    /// A drag into another app that is still going on.
+    drag_out: Option<std::sync::mpsc::Receiver<Result<bool, String>>>,
     /// The side panel was open on the previous frame (the window widens when it opens).
     panel_was_open: bool,
 }
@@ -556,6 +558,7 @@ impl EditorApp {
             frames: 0,
             panel_was_open: false,
             delivered: false,
+            drag_out: None,
         };
         if app.config.remember_frame {
             // For those who put every screenshot on a background: start with the last one on.
@@ -1068,11 +1071,31 @@ impl EditorApp {
         let img = self.export();
         let path = self.config.next_output_path_for(&self.meta.sized(img.width(), img.height()));
         let name = path.file_stem().map_or_else(|| "Blink".to_string(), |s| s.to_string_lossy().into_owned());
-        if let Some(file) = crate::platform::drag_file(&img, &name) {
-            if crate::platform::drag_out_file(&file) {
-                self.delivered = true;
-                self.unsaved = false;
+        match crate::platform::drag_file(&img, &name) {
+            Some(file) => self.drag_out = Some(crate::platform::drag_out_file(file)),
+            None => self.toast(tf("Dragging did not work: {0}", &[&t("the image could not be written")]), true),
+        }
+    }
+
+    /// The outcome of a drag started with `drag_out`, once it is known.
+    fn poll_drag(&mut self, ctx: &egui::Context) {
+        let Some(rx) = &self.drag_out else { return };
+        match rx.try_recv() {
+            Ok(Ok(dropped)) => {
+                self.drag_out = None;
+                if dropped {
+                    self.delivered = true;
+                    self.unsaved = false;
+                }
             }
+            Ok(Err(e)) => {
+                self.drag_out = None;
+                self.toast(tf("Dragging did not work: {0}", &[&e]), true);
+            }
+            Err(std::sync::mpsc::TryRecvError::Empty) => {
+                ctx.request_repaint_after(std::time::Duration::from_millis(100))
+            }
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => self.drag_out = None,
         }
     }
 
@@ -1465,6 +1488,7 @@ impl eframe::App for EditorApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = &ui.ctx().clone();
         self.fit_window(ctx);
+        self.poll_drag(ctx);
         if ctx.input(|i| i.viewport().close_requested()) && !self.allow_close {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
             self.request_close(ctx);
@@ -1538,7 +1562,7 @@ pub fn setup_theme(ctx: &egui::Context) {
     ui::setup_style(ctx, &Fonts::load());
 }
 
-pub use ui::{brand_header, logo_texture};
+pub use ui::{brand_header, collapsing_icon, combo_icon, logo_texture};
 
 /// Matches the title bar of a window to the theme (Windows).
 pub fn style_title_bar(cc: &eframe::CreationContext<'_>) {

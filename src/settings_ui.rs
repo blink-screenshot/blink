@@ -399,6 +399,8 @@ impl eframe::App for SettingsApp {
                 crate::editor::brand_header(ui, &self.logo, "Blink", &format!("v{}", crate::update::CURRENT));
                 ui.add_space(12.0);
                 ui.spacing_mut().item_spacing.y = 4.0;
+                // Icons differ in how wide they look: a clear gap keeps the text off them.
+                ui.spacing_mut().icon_spacing = 10.0;
                 for page in Page::ALL {
                     let on = self.page == page;
                     let fg = if on { theme::INK } else { pal().text };
@@ -518,7 +520,7 @@ impl SettingsApp {
         let before = (self.cfg.language, self.cfg.theme);
         egui::Grid::new("look").num_columns(2).spacing([16.0, 8.0]).show(ui, |ui| {
             ui.label(t("Language"));
-            egui::ComboBox::from_id_salt("lang").selected_text(self.cfg.language.native_name()).show_ui(ui, |ui| {
+            egui::ComboBox::from_id_salt("lang").icon(crate::editor::combo_icon).selected_text(self.cfg.language.native_name()).show_ui(ui, |ui| {
                 for l in Language::ALL {
                     ui.selectable_value(&mut self.cfg.language, l, l.native_name());
                 }
@@ -664,6 +666,7 @@ impl SettingsApp {
                         ui.checkbox(&mut hk.shift, "Shift");
                         ui.checkbox(&mut hk.win, "Win");
                         egui::ComboBox::from_id_salt(id)
+                            .icon(crate::editor::combo_icon)
                             .width(120.0)
                             .selected_text(crate::config::key_name(hk.vk))
                             .height(320.0)
@@ -822,7 +825,7 @@ impl SettingsApp {
                     AgeUnit::Unlimited => {}
                 }
                 let before = self.history_unit;
-                egui::ComboBox::from_id_salt("history_unit").selected_text(before.name()).show_ui(ui, |ui| {
+                egui::ComboBox::from_id_salt("history_unit").icon(crate::editor::combo_icon).selected_text(before.name()).show_ui(ui, |ui| {
                     for u in [AgeUnit::Hours, AgeUnit::Days, AgeUnit::Unlimited] {
                         ui.selectable_value(&mut self.history_unit, u, u.name());
                     }
@@ -934,7 +937,7 @@ impl SettingsApp {
                         .iter()
                         .find(|(_, p)| *p == c.filename_pattern)
                         .map_or(t("Your own"), |(name, _)| *name);
-                    egui::ComboBox::from_id_salt("pattern_preset").selected_text(current).width(220.0).show_ui(ui, |ui| {
+                    egui::ComboBox::from_id_salt("pattern_preset").icon(crate::editor::combo_icon).selected_text(current).width(220.0).show_ui(ui, |ui| {
                         for (name, pattern) in presets {
                             if ui.selectable_label(c.filename_pattern == pattern, name).clicked() {
                                 c.filename_pattern = pattern.to_string();
@@ -1071,7 +1074,7 @@ impl SettingsApp {
 
         section(ui, t("Show keys and clicks in recordings"));
         ui.horizontal(|ui| {
-            egui::ComboBox::from_id_salt("rec-keys").selected_text(r.keys.label()).width(320.0).show_ui(ui, |ui| {
+            egui::ComboBox::from_id_salt("rec-keys").icon(crate::editor::combo_icon).selected_text(r.keys.label()).width(320.0).show_ui(ui, |ui| {
                 for k in KeyMode::ALL {
                     ui.selectable_value(&mut r.keys, k, k.label());
                 }
@@ -1180,13 +1183,17 @@ impl SettingsApp {
                 title = format!("{title}  ({})", t("this version"));
             }
             let header = RichText::new(title).family(egui::FontFamily::Name("ui_semibold".into())).color(pal().text);
-            egui::CollapsingHeader::new(header).id_salt(("version", e.version)).default_open(i == 0).show(ui, |ui| {
-                if !e.date.is_empty() {
-                    note(ui, e.date);
-                }
-                crate::update_ui::release_notes(ui, &e.notes);
-                ui.add_space(4.0);
-            });
+            egui::CollapsingHeader::new(header)
+                .icon(crate::editor::collapsing_icon)
+                .id_salt(("version", e.version))
+                .default_open(i == 0)
+                .show(ui, |ui| {
+                    if !e.date.is_empty() {
+                        note(ui, e.date);
+                    }
+                    crate::update_ui::release_notes(ui, &e.notes);
+                    ui.add_space(4.0);
+                });
         }
     }
 

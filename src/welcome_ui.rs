@@ -129,7 +129,7 @@ impl eframe::App for WelcomeApp {
                     );
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         let before = self.cfg.language;
-                        egui::ComboBox::from_id_salt("lang").selected_text(self.cfg.language.native_name()).show_ui(ui, |ui| {
+                        egui::ComboBox::from_id_salt("lang").icon(crate::editor::combo_icon).selected_text(self.cfg.language.native_name()).show_ui(ui, |ui| {
                             for l in Language::ALL {
                                 ui.selectable_value(&mut self.cfg.language, l, l.native_name());
                             }

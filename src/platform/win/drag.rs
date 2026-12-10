@@ -4,11 +4,13 @@
 //! `SHDoDragDrop` with no drop source of our own gives the standard drag image and cursor.
 
 use std::path::{Path, PathBuf};
+use std::sync::mpsc::{channel, Receiver};
 use windows::core::HSTRING;
 use windows::Win32::Foundation::HWND;
 use windows::Win32::System::Com::IDataObject;
-use windows::Win32::System::Ole::{OleInitialize, OleUninitialize, DROPEFFECT_COPY};
+use windows::Win32::System::Ole::{OleInitialize, OleUninitialize, DROPEFFECT_COPY, DROPEFFECT_LINK, DROPEFFECT_MOVE};
 use windows::Win32::UI::Shell::{BHID_DataObject, IShellItem, SHCreateItemFromParsingName, SHDoDragDrop};
+use windows_sys::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
 
 /// Where dragged screenshots are written. Old ones are cleared on the next drag: the target
 /// app may read the file after the drop, so it cannot be removed right away.
@@ -30,27 +32,41 @@ pub fn drag_file(img: &image::RgbaImage, name: &str) -> Option<PathBuf> {
     Some(path)
 }
 
-/// Runs a drag of `file` until the mouse button is released. Call it while the left button
-/// is down, on a thread that is set up for OLE (single-threaded apartment): the editor's
-/// window thread is. True when the file was dropped somewhere.
-pub fn drag_out_file(file: &Path) -> bool {
-    unsafe {
-        let Ok(item) = SHCreateItemFromParsingName::<_, _, IShellItem>(&HSTRING::from(file.as_os_str()), None) else {
-            return false;
-        };
-        let Ok(data) = item.BindToHandler::<_, IDataObject>(None, &BHID_DataObject) else { return false };
-        SHDoDragDrop(HWND::default(), &data, None, DROPEFFECT_COPY).is_ok_and(|e| e.0 != 0)
-    }
+/// Runs a drag of `file` until the mouse button is released. True when it was dropped
+/// somewhere, false when the drag was cancelled.
+unsafe fn run_drag(file: &Path) -> Result<bool, String> {
+    let item = SHCreateItemFromParsingName::<_, _, IShellItem>(&HSTRING::from(file.as_os_str()), None)
+        .map_err(|e| format!("SHCreateItemFromParsingName: {e}"))?;
+    let data =
+        item.BindToHandler::<_, IDataObject>(None, &BHID_DataObject).map_err(|e| format!("BindToHandler: {e}"))?;
+    let effect = SHDoDragDrop(HWND::default(), &data, None, DROPEFFECT_COPY | DROPEFFECT_MOVE | DROPEFFECT_LINK)
+        .map_err(|e| format!("SHDoDragDrop: {e}"))?;
+    Ok(effect.0 != 0)
 }
 
-/// The same from a thread that is not set up for OLE (the tray thread is multithreaded for
-/// the notifications): on a thread of its own. The button is still down, so the drag
-/// follows the mouse from there.
-pub fn drag_out_file_threaded(file: PathBuf) {
+/// Starts dragging `file`. Call it while the left mouse button is down, from the thread of
+/// the window the button went down in (the editor's window thread, the tray thread for a
+/// pin). The drag runs on a thread of its own, set up for OLE and sharing that thread's input
+/// (mouse capture and button state), so it neither depends on how the calling thread is set
+/// up nor runs inside the caller's message handling. The result arrives on the receiver.
+pub fn drag_out_file(file: PathBuf) -> Receiver<Result<bool, String>> {
+    let (tx, rx) = channel();
+    let owner = unsafe { GetCurrentThreadId() };
     std::thread::spawn(move || unsafe {
-        if OleInitialize(None).is_ok() {
-            drag_out_file(&file);
-            OleUninitialize();
-        }
+        let result = match OleInitialize(None) {
+            Ok(()) => {
+                let me = GetCurrentThreadId();
+                let attached = AttachThreadInput(me, owner, 1) != 0;
+                let r = run_drag(&file);
+                if attached {
+                    AttachThreadInput(me, owner, 0);
+                }
+                OleUninitialize();
+                r
+            }
+            Err(e) => Err(format!("OleInitialize: {e}")),
+        };
+        let _ = tx.send(result);
     });
+    rx
 }

@@ -681,4 +681,7 @@ pub const TR: &[(&str, &str)] = &[
     ("adjust", "ayarla"),
     ("last area", "son alan"),
     ("{0} copied", "{0} kopyalandı"),
+    ("C copies", "C kopyalar"),
+    ("Dragging did not work: {0}", "Sürükleme çalışmadı: {0}"),
+    ("the image could not be written", "görüntü yazılamadı"),
 ];

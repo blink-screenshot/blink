@@ -10,7 +10,8 @@ All notable changes to Blink, per version. Every version is on [GitHub](https://
 - **Drag a screenshot straight into another app.** Drag the *Copy* button in the editor into a chat, a mail, a document or a folder, and the screenshot lands there as a PNG file. On a pinned screenshot, hold `Ctrl` and drag the image. The other way round works too: drop an image file on the editor, or paste a picture with `Ctrl+V`, and it becomes an object you can move and resize on top of the screenshot.
 - **Copy and close in one go.** `Ctrl+Enter` in the editor copies the screenshot and closes the editor: the quickest way out after drawing one arrow. `Ctrl+D` duplicates the selected annotation (a numbered step counts on), and `Ctrl+F` finds private info. When Blink has spotted e-mail addresses, phone numbers or other private info, the status bar says so, and a click shows what to hide.
 - **A preview in the notification.** The notification after a capture shows a thumbnail of the screenshot, and a *Copy* button when it was not copied yet.
-- **Pick a color from the screen.** The magnifier in the capture overlay shows the color under the mouse as a hex code; press `C` to copy it.
+- **Pick a color from the screen.** The magnifier in the capture overlay shows the color under the mouse as a hex code, with a reminder that `C` copies it.
+- **Minimize and maximize a pin.** A pinned screenshot has minimize and maximize buttons next to close. Maximized, it fills the screen without covering the taskbar.
 - **Start with the last background and mockup.** Turn on *Start with the last background and mockup* in Settings > Editor, and a new screenshot opens with the background or device mockup on when the last one had it.
 - **Choose how you work on the first start.** The welcome window asks what should happen after a capture: edit first, copy right away, or ask each time.
 
@@ -30,6 +31,8 @@ All notable changes to Blink, per version. Every version is on [GitHub](https://
 - **Sharper text in the editor, settings and other windows.** Text is drawn with font hinting now, which makes it crisper, most of all at 125% and 150% scaling. Letters and words are also spaced more evenly. It is still not Windows' own ClearType, which these windows cannot use, but it comes closer. Reported by @silverwings15 in #36.
 - **Even spacing in explanations.** The text that opens when you click an **i** in Settings no longer stretches the spaces between words to fill each line. Reported by @silverwings15 in #36.
 - **Square checkboxes, and a pipette to pick a color.** Checkboxes are small squares with rounded corners now instead of circles. *Pick from screenshot* in the custom color picker shows the same pipette as the eyedropper button next to the colors, instead of a drop.
+- **Softer arrows and more room.** The arrows of drop-down lists and of the version list in *What's new* have rounded corners like the other icons, and checkboxes, radio buttons and the Settings menu leave a little more space between icon and text.
+- **Tidier release notes.** *What's new* shows the lead of each item in bold and no longer shows stray `*` marks.
 
 ### Bug fixes
 

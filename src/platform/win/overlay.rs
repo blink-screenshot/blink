@@ -1209,7 +1209,8 @@ unsafe fn decorations(s: &State, dc: HDC, draw: bool) -> Vec<IRect> {
         let hex = pixel_hex(s, cx, cy);
         let coords = match (&s.copied_color, &hex) {
             (Some(c), Some(h)) if c == h => tf("{0} copied", &[h]),
-            (_, Some(h)) => format!("{}, {}  \u{b7}  {h}", cx + s.origin.0, cy + s.origin.1),
+            // Says how to copy it, or nobody finds out.
+            (_, Some(h)) => format!("{}, {}  \u{b7}  {h}  \u{b7}  {}", cx + s.origin.0, cy + s.origin.1, t("C copies")),
             _ => format!("{}, {}", cx + s.origin.0, cy + s.origin.1),
         };
         if let Some(label) = capture_bar::label(&coords, DARK.panel, Some(DARK.border), DARK.muted, sc, fonts) {

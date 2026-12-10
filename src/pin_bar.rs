@@ -36,6 +36,9 @@ pub enum Item {
     /// Shows the zoom; a click goes back to 100%.
     Zoom,
     Opacity,
+    Minimize,
+    /// Maximize, or restore when maximized.
+    Maximize,
     Close,
 }
 
@@ -51,6 +54,8 @@ pub struct State {
     pub pressed: Option<Item>,
     /// "Copied" shows on the Copy button for a moment.
     pub copied: bool,
+    /// The window is maximized: the Maximize button shows "restore".
+    pub maximized: bool,
 }
 
 /// The bar's height in pixels at `scale` (pixels per point): whole pixels, so the image under
@@ -59,9 +64,9 @@ pub fn height(scale: f32) -> i32 {
     (BAR * scale).round() as i32
 }
 
-/// The narrowest window, in pixels: room for On top, Copy and close.
+/// The narrowest window, in pixels: room for On top, Copy and the window buttons.
 pub fn min_width(scale: f32) -> i32 {
-    (260.0 * scale).round() as i32
+    (330.0 * scale).round() as i32
 }
 
 /// Where each item is, in pixels of the bar.
@@ -85,7 +90,7 @@ fn label(item: Item, st: &State) -> String {
         Item::Edit => t("Edit").into(),
         Item::Zoom => format!("{}%", st.zoom),
         Item::Opacity => format!("{}%", st.opacity.unwrap_or(100)),
-        Item::Close => String::new(),
+        Item::Minimize | Item::Maximize | Item::Close => String::new(),
     }
 }
 
@@ -100,7 +105,7 @@ fn item_width(item: Item, st: &State, fonts: &Fonts, scale: f32) -> f32 {
         Item::Zoom => (2.0 * BUTTON_PAD + 16.0) * scale + text("100%"),
         // A half-filled circle, the text and a small arrow.
         Item::Opacity => (2.0 * BUTTON_PAD + 12.0 + 18.0) * scale + text("100%"),
-        Item::Close => BUTTON_H * scale,
+        Item::Minimize | Item::Maximize | Item::Close => BUTTON_H * scale,
     }
 }
 
@@ -110,9 +115,9 @@ pub fn layout(width: f32, scale: f32, st: &State, fonts: &Fonts) -> Layout {
     let bh = (BUTTON_H * scale).round();
     let y = ((h - bh) / 2.0).round();
     let mut left = vec![Item::OnTop, Item::Copy, Item::SaveAs, Item::Edit];
-    let mut right = vec![Item::Close, Item::Zoom];
+    let mut right = vec![Item::Close, Item::Maximize, Item::Minimize, Item::Zoom];
     if st.opacity.is_some() {
-        right.insert(1, Item::Opacity);
+        right.insert(3, Item::Opacity);
     }
     let need = |left: &[Item], right: &[Item]| {
         let n = left.len() + right.len();
@@ -231,6 +236,42 @@ pub fn render(l: &Layout, width: u32, scale: f32, st: &State, fonts: &Fonts) -> 
                 }
                 draw_text(&mut pix, &fonts.regular, em, b.x + s + 7.0 * scale, a.cy(), p.text, &text);
             }
+            Item::Minimize => {
+                let c = if hover { p.text } else { p.muted };
+                let (cx, cy, d) = (a.x + a.w / 2.0, a.cy(), 5.0 * scale);
+                let mut pb = PathBuilder::new();
+                pb.move_to(cx - d, cy);
+                pb.line_to(cx + d, cy);
+                stroke(&mut pix, pb.finish(), c, 1.5 * scale);
+            }
+            Item::Maximize => {
+                let c = if hover { p.text } else { p.muted };
+                let (cx, cy, d) = (a.x + a.w / 2.0, a.cy(), 4.5 * scale);
+                let r = 2.0 * scale;
+                if st.maximized {
+                    // Restore: two overlapping squares.
+                    let back = Area::new(
+                        cx - d + 2.0 * scale,
+                        cy - d - 1.0 * scale,
+                        2.0 * d - 2.0 * scale,
+                        2.0 * d - 2.0 * scale,
+                    );
+                    let mut pb = PathBuilder::new();
+                    pb.move_to(back.x + 2.0 * scale, back.y);
+                    pb.line_to(back.x + back.w, back.y);
+                    pb.line_to(back.x + back.w, back.y + back.h - 2.0 * scale);
+                    stroke(&mut pix, pb.finish(), c, 1.3 * scale);
+                    let front = Area::new(
+                        cx - d - 1.0 * scale,
+                        cy - d + 2.0 * scale,
+                        2.0 * d - 2.0 * scale,
+                        2.0 * d - 2.0 * scale,
+                    );
+                    stroke(&mut pix, rrect(front, [r; 4]), c, 1.3 * scale);
+                } else {
+                    stroke(&mut pix, rrect(Area::new(cx - d, cy - d, 2.0 * d, 2.0 * d), [r; 4]), c, 1.3 * scale);
+                }
+            }
             Item::Close => {
                 let c = if hover { p.text } else { p.muted };
                 let d = 4.5 * scale;
@@ -297,7 +338,15 @@ mod tests {
     use super::*;
 
     fn st() -> State {
-        State { on_top: true, opacity: Some(100), zoom: 100, hover: None, pressed: None, copied: false }
+        State {
+            on_top: true,
+            opacity: Some(100),
+            zoom: 100,
+            hover: None,
+            pressed: None,
+            copied: false,
+            maximized: false,
+        }
     }
 
     #[test]
@@ -336,7 +385,7 @@ mod tests {
     #[test]
     fn items_fit_and_never_overlap() {
         for scale in [1.0, 1.25, 1.5, 2.0] {
-            for width in [260.0, 340.0, 480.0, 900.0] {
+            for width in [330.0, 400.0, 480.0, 900.0] {
                 let w = width * scale;
                 let l = layout(w, scale, &st(), fonts());
                 for (i, (_, a)) in l.items.iter().enumerate() {
@@ -348,6 +397,7 @@ mod tests {
                 }
                 let has = |it: Item| l.items.iter().any(|(i, _)| *i == it);
                 assert!(has(Item::OnTop) && has(Item::Copy) && has(Item::Close), "{scale} {width}");
+                assert!(has(Item::Minimize) && has(Item::Maximize), "{scale} {width}: window buttons");
             }
         }
     }
@@ -355,7 +405,7 @@ mod tests {
     #[test]
     fn wide_bars_show_everything_and_narrow_ones_drop_the_least_used() {
         let all = layout(900.0, 1.0, &st(), fonts());
-        assert_eq!(all.items.len(), 7);
+        assert_eq!(all.items.len(), 9);
         let narrow = layout(min_width(1.0) as f32, 1.0, &st(), fonts());
         let items: Vec<Item> = narrow.items.iter().map(|(i, _)| *i).collect();
         assert!(!items.contains(&Item::Zoom));
@@ -417,7 +467,8 @@ mod tests {
         for (name, width, scale, s) in [
             ("wide", 640.0, 1.0, State { hover: Some(Item::SaveAs), ..st() }),
             ("wide_150", 640.0, 1.5, State { on_top: false, opacity: Some(60), zoom: 75, ..st() }),
-            ("narrow", 300.0, 1.0, State { copied: true, ..st() }),
+            ("narrow", 330.0, 1.0, State { copied: true, ..st() }),
+            ("maximized", 900.0, 1.0, State { maximized: true, hover: Some(Item::Maximize), ..st() }),
         ] {
             let w = (width * scale) as u32;
             let l = layout(w as f32, scale, &s, fonts());

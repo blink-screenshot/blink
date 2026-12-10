@@ -36,25 +36,25 @@ use windows_sys::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, REC
 use windows_sys::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWA_WINDOW_CORNER_PREFERENCE};
 use windows_sys::Win32::Graphics::Gdi::{
     BeginPaint, BitBlt, CreateCompatibleBitmap, CreateCompatibleDC, CreateSolidBrush, DeleteDC, DeleteObject, EndPaint,
-    FillRect, FrameRect, InvalidateRect, ScreenToClient, SelectObject, SetBrushOrgEx, SetDIBitsToDevice,
-    SetStretchBltMode, StretchDIBits, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, COLORONCOLOR, DIB_RGB_COLORS, HALFTONE,
-    HBITMAP, HDC, PAINTSTRUCT, SRCCOPY,
+    FillRect, FrameRect, GetMonitorInfoW, InvalidateRect, MonitorFromWindow, ScreenToClient, SelectObject,
+    SetBrushOrgEx, SetDIBitsToDevice, SetStretchBltMode, StretchDIBits, BITMAPINFO, BITMAPINFOHEADER, BI_RGB,
+    COLORONCOLOR, DIB_RGB_COLORS, HALFTONE, HBITMAP, HDC, MONITORINFO, MONITOR_DEFAULTTONEAREST, PAINTSTRUCT, SRCCOPY,
 };
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     GetKeyState, ReleaseCapture, SetCapture, TrackMouseEvent, TME_LEAVE, TRACKMOUSEEVENT, VK_CONTROL, VK_ESCAPE,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DestroyWindow, GetClientRect, GetSystemMetrics, GetWindowLongPtrW, KillTimer,
-    LoadCursorW, LoadImageW, RegisterClassExW, SetForegroundWindow, SetTimer, SetWindowLongPtrW, SetWindowPos,
-    ShowWindow, CREATESTRUCTW, CS_DBLCLKS, GWLP_USERDATA, HTBOTTOM, HTBOTTOMLEFT, HTBOTTOMRIGHT, HTCAPTION, HTCLIENT,
-    HTLEFT, HTRIGHT, HTTOP, HTTOPLEFT, HTTOPRIGHT, HWND_NOTOPMOST, HWND_TOPMOST, IDC_ARROW, IMAGE_ICON,
-    LR_DEFAULTCOLOR, MINMAXINFO, SM_CXICON, SM_CXSMICON, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SW_SHOW,
-    WA_INACTIVE, WMSZ_BOTTOM, WMSZ_TOP, WMSZ_TOPLEFT, WMSZ_TOPRIGHT, WM_ACTIVATE, WM_CLOSE, WM_CONTEXTMENU,
-    WM_DPICHANGED, WM_ENTERSIZEMOVE, WM_ERASEBKGND, WM_EXITSIZEMOVE, WM_GETMINMAXINFO, WM_KEYDOWN, WM_LBUTTONDBLCLK,
-    WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_NCCALCSIZE, WM_NCCREATE, WM_NCDESTROY, WM_NCHITTEST,
-    WM_NCLBUTTONDBLCLK, WM_NCLBUTTONDOWN, WM_PAINT, WM_SIZE, WM_SIZING, WM_TIMER, WNDCLASSEXW, WS_EX_TOPMOST,
-    WS_MINIMIZEBOX, WS_POPUP, WS_THICKFRAME,
+    CreateWindowExW, DefWindowProcW, DestroyWindow, GetClientRect, GetSystemMetrics, GetWindowLongPtrW, IsZoomed,
+    KillTimer, LoadCursorW, LoadImageW, RegisterClassExW, SetForegroundWindow, SetTimer, SetWindowLongPtrW,
+    SetWindowPos, ShowWindow, CREATESTRUCTW, CS_DBLCLKS, GWLP_USERDATA, HTBOTTOM, HTBOTTOMLEFT, HTBOTTOMRIGHT,
+    HTCAPTION, HTCLIENT, HTLEFT, HTRIGHT, HTTOP, HTTOPLEFT, HTTOPRIGHT, HWND_NOTOPMOST, HWND_TOPMOST, IDC_ARROW,
+    IMAGE_ICON, LR_DEFAULTCOLOR, MINMAXINFO, SIZE_MAXIMIZED, SM_CXICON, SM_CXSMICON, SWP_NOACTIVATE, SWP_NOMOVE,
+    SWP_NOSIZE, SWP_NOZORDER, SW_MAXIMIZE, SW_MINIMIZE, SW_RESTORE, SW_SHOW, WA_INACTIVE, WMSZ_BOTTOM, WMSZ_TOP,
+    WMSZ_TOPLEFT, WMSZ_TOPRIGHT, WM_ACTIVATE, WM_CLOSE, WM_CONTEXTMENU, WM_DPICHANGED, WM_ENTERSIZEMOVE, WM_ERASEBKGND,
+    WM_EXITSIZEMOVE, WM_GETMINMAXINFO, WM_KEYDOWN, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE,
+    WM_MOUSEWHEEL, WM_NCCALCSIZE, WM_NCCREATE, WM_NCDESTROY, WM_NCHITTEST, WM_NCLBUTTONDBLCLK, WM_NCLBUTTONDOWN,
+    WM_PAINT, WM_SIZE, WM_SIZING, WM_TIMER, WNDCLASSEXW, WS_EX_TOPMOST, WS_MINIMIZEBOX, WS_POPUP, WS_THICKFRAME,
 };
 
 const CLASS: &str = "BlinkPinWindow";
@@ -95,6 +95,8 @@ struct Pin {
     pressed: Option<Item>,
     tracking: bool,
     copied: bool,
+    /// Maximized: the bar shows "restore" instead of "maximize".
+    maximized: bool,
     /// Pixels per point of the monitor the pin is on.
     scale: f32,
     /// The screenshot at half, a quarter, ... of its size (BGRA, width, height), to draw from
@@ -141,6 +143,7 @@ impl Pin {
             hover: self.hover,
             pressed: self.pressed,
             copied: self.copied,
+            maximized: self.maximized,
         }
     }
 
@@ -263,6 +266,7 @@ pub fn open(img: &RgbaImage, at: Option<(i32, i32)>, meta: &crate::naming::Meta)
         pressed: None,
         tracking: false,
         copied: false,
+        maximized: false,
         scale,
         pyramid: Vec::new(),
         scaled: None,
@@ -343,6 +347,16 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
         WM_GETMINMAXINFO => {
             let mm = &mut *(lp as *mut MINMAXINFO);
             mm.ptMinTrackSize = POINT { x: pin_bar::min_width(pin.scale), y: pin.bar() + (40.0 * pin.scale) as i32 };
+            // Maximized: the work area of its monitor, not over the taskbar (a popup window
+            // would otherwise cover the whole screen).
+            let mon = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+            let mut mi: MONITORINFO = std::mem::zeroed();
+            mi.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
+            if GetMonitorInfoW(mon, &mut mi) != 0 {
+                let (w, m) = (mi.rcWork, mi.rcMonitor);
+                mm.ptMaxPosition = POINT { x: w.left - m.left, y: w.top - m.top };
+                mm.ptMaxSize = POINT { x: w.right - w.left, y: w.bottom - w.top };
+            }
             0
         }
         WM_SIZING => {
@@ -350,6 +364,11 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             1
         }
         WM_SIZE => {
+            let maximized = wp == SIZE_MAXIMIZED as usize;
+            if maximized != pin.maximized {
+                pin.maximized = maximized;
+                invalidate_bar(hwnd, pin);
+            }
             InvalidateRect(hwnd, std::ptr::null(), 0);
             0
         }
@@ -417,7 +436,13 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                 let path = crate::config::Config::load().next_output_path_for(&meta);
                 let name = path.file_stem().map_or_else(|| "Blink".to_string(), |s| s.to_string_lossy().into_owned());
                 if let Some(file) = super::drag::drag_file(&img, &name) {
-                    super::drag::drag_out_file_threaded(file);
+                    let rx = super::drag::drag_out_file(file);
+                    // Errors only, not a cancelled drag; read off the tray thread.
+                    std::thread::spawn(move || {
+                        if let Ok(Err(e)) = rx.recv() {
+                            super::show_error("Blink", &tf("Dragging did not work: {0}", &[&e]));
+                        }
+                    });
                 }
             }
             0
@@ -569,6 +594,10 @@ fn zoom_to(hwnd: HWND, pin: &Pin, zoom: f32) {
     let (iw, ih) = ((pin.w as f32 * z).round() as i32, (pin.h as f32 * z).round() as i32);
     let (w, h) = (iw.max(pin_bar::min_width(pin.scale)), ih + pin.bar());
     unsafe {
+        // A zoom step on a maximized pin first gives it its own size back.
+        if pin.maximized {
+            ShowWindow(hwnd, SW_RESTORE);
+        }
         SetWindowPos(hwnd, std::ptr::null_mut(), 0, 0, w, h, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
     }
 }
@@ -765,6 +794,12 @@ fn run(hwnd: HWND, item: Item) {
         }
         Item::Zoom => zoom_to(hwnd, pin, 1.0),
         Item::Opacity => opacity_menu(hwnd),
+        Item::Minimize => unsafe {
+            ShowWindow(hwnd, SW_MINIMIZE);
+        },
+        Item::Maximize => unsafe {
+            ShowWindow(hwnd, if IsZoomed(hwnd) != 0 { SW_RESTORE } else { SW_MAXIMIZE });
+        },
         Item::Close => unsafe {
             DestroyWindow(hwnd);
         },

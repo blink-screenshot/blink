@@ -682,4 +682,7 @@ pub const FR: &[(&str, &str)] = &[
     ("adjust", "ajuster"),
     ("last area", "dernière zone"),
     ("{0} copied", "{0} copié"),
+    ("C copies", "C copie"),
+    ("Dragging did not work: {0}", "Le glisser-déposer n'a pas fonctionné : {0}"),
+    ("the image could not be written", "l'image n'a pas pu être écrite"),
 ];

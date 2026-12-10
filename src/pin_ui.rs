@@ -274,6 +274,7 @@ impl PinApp {
                     }
                     if cfg!(windows) {
                         egui::ComboBox::from_id_salt("opacity")
+                            .icon(crate::editor::combo_icon)
                             .width(58.0)
                             .selected_text(format!("{}%", self.opacity))
                             .show_ui(ui, |ui| {

@@ -66,8 +66,10 @@ pub fn drag_file(_img: &image::RgbaImage, _name: &str) -> Option<std::path::Path
     None
 }
 
-pub fn drag_out_file(_file: &std::path::Path) -> bool {
-    false
+pub fn drag_out_file(_file: std::path::PathBuf) -> std::sync::mpsc::Receiver<Result<bool, String>> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    let _ = tx.send(Ok(false));
+    rx
 }
 
 pub fn request_capture(_kind: super::CaptureKind) -> bool {
