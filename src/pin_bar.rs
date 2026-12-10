@@ -96,7 +96,8 @@ fn item_width(item: Item, st: &State, fonts: &Fonts, scale: f32) -> f32 {
         // As wide as "Copied", so the bar does not move when it shows.
         Item::Copy => 2.0 * BUTTON_PAD * scale + text(t("Copy")).max(text(t("Copied"))),
         Item::SaveAs | Item::Edit => 2.0 * BUTTON_PAD * scale + text(&label(item, st)),
-        Item::Zoom => 16.0 * scale + text("100%"),
+        // A magnifier and the text, on a button like the opacity next to it.
+        Item::Zoom => (2.0 * BUTTON_PAD + 16.0) * scale + text("100%"),
         // A half-filled circle, the text and a small arrow.
         Item::Opacity => (2.0 * BUTTON_PAD + 12.0 + 18.0) * scale + text("100%"),
         Item::Close => BUTTON_H * scale,
@@ -203,7 +204,7 @@ pub fn render(l: &Layout, width: u32, scale: f32, st: &State, fonts: &Fonts) -> 
             Some(p.control_hover)
         } else {
             match item {
-                Item::Copy | Item::SaveAs | Item::Edit | Item::Opacity => Some(p.control),
+                Item::Copy | Item::SaveAs | Item::Edit | Item::Opacity | Item::Zoom => Some(p.control),
                 _ => None,
             }
         };
@@ -242,9 +243,16 @@ pub fn render(l: &Layout, width: u32, scale: f32, st: &State, fonts: &Fonts) -> 
                 stroke(&mut pix, pb.finish(), c, 1.5 * scale);
             }
             Item::Zoom => {
-                let c = if hover { p.text } else { p.muted };
-                let w = text_width(&fonts.regular, em, &text);
-                draw_text(&mut pix, &fonts.regular, em, a.x + (a.w - w) / 2.0, a.cy(), c, &text);
+                // A magnifier: this percentage is the zoom (the other one, with the half-filled
+                // circle, the opacity).
+                let (cx, cy, r) = (a.x + (BUTTON_PAD + 5.0) * scale, a.cy() - 1.0 * scale, 4.5 * scale);
+                stroke(&mut pix, PathBuilder::from_circle(cx, cy, r), p.text, 1.4 * scale);
+                let mut pb = PathBuilder::new();
+                pb.move_to(cx + r * 0.7, cy + r * 0.7);
+                pb.line_to(cx + r * 1.6, cy + r * 1.6);
+                stroke(&mut pix, pb.finish(), p.text, 1.6 * scale);
+                let x = a.x + (BUTTON_PAD + 16.0) * scale;
+                draw_text(&mut pix, &fonts.regular, em, x, a.cy(), p.text, &text);
             }
             Item::Opacity => {
                 // A circle, half filled: see-through.

@@ -23,6 +23,7 @@ mod i18n_nl;
 mod i18n_pt;
 mod i18n_tr;
 mod imageio;
+mod line_icons;
 mod naming;
 mod ocr;
 mod pin_bar;

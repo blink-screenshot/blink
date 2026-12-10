@@ -194,6 +194,26 @@ fn tool_group(ui: &mut Ui, app: &mut EditorApp, group: ToolGroup, labels: bool, 
     }
 }
 
+/// Key of the width the toolbar needs to fit on one row (points).
+pub const TOOLBAR_NEEDED: &str = "toolbar_needed_width";
+
+/// Height of the editor around the canvas when the toolbar is one row: toolbar, property bar
+/// and status bar (measured), for the size of a new window.
+pub fn chrome_height(labels: bool) -> f32 {
+    let toolbar = toolbar_row_height(labels) + 14.0 + 1.0;
+    toolbar + 42.0 + 32.0
+}
+
+/// The narrowest a new window is, so the toolbar fits on one row (a guess; the window widens
+/// on its first frames if the measured toolbar is wider, as with a longer translation).
+pub fn min_window_width(labels: bool) -> f32 {
+    if labels {
+        1460.0
+    } else {
+        1260.0
+    }
+}
+
 /// The height of a toolbar row: a capsule with its buttons.
 fn toolbar_row_height(labels: bool) -> f32 {
     let button = if labels { 46.0 } else { 32.0 };
@@ -205,7 +225,8 @@ pub fn toolbar(app: &mut EditorApp, ui: &mut egui::Ui) {
     let labels = app.config.show_tool_labels;
     egui::Panel::top("toolbar")
         .frame(egui::Frame::NONE.fill(pal().panel).inner_margin(Margin::symmetric(10, 7)))
-        .show_separator_line(false)
+        // One surface for the toolbar and the property bar, with a hairline between them.
+        .show_separator_line(true)
         .show(ui, |ui| {
             const GAP: f32 = 3.0;
             const ROW_GAP: f32 = 4.0;
@@ -236,24 +257,31 @@ pub fn toolbar(app: &mut EditorApp, ui: &mut egui::Ui) {
                 })
                 .collect();
             let rows = pack_rows(&widths, left_w, GAP);
+            // What one row needs: the editor widens a new window to that (`EditorApp::fit_window`).
+            let one_row = widths.iter().sum::<f32>() + GAP * (widths.len().max(1) - 1) as f32 + right + 20.0;
+            ctx.data_mut(|d| d.insert_temp(egui::Id::unique(TOOLBAR_NEEDED), one_row));
             let mut next = 0;
             let mut changed = false;
             for (r, &n) in rows.iter().enumerate() {
-                let rect =
-                    Rect::from_min_size(pos2(origin.x, origin.y + r as f32 * (row_h + ROW_GAP)), vec2(left_w, row_h));
-                ui.scope_builder(
-                    egui::UiBuilder::new().max_rect(rect).layout(Layout::left_to_right(Align::Center)),
-                    |ui| {
-                        ui.spacing_mut().item_spacing = vec2(GAP, 0.0);
-                        for i in next..next + n {
-                            let w = tool_group(ui, app, groups[i], labels, wide).width();
-                            if (w - widths[i]).abs() > 0.5 {
-                                ctx.data_mut(|d| d.insert_temp(width_id(i), w));
-                                changed = true;
-                            }
-                        }
-                    },
-                );
+                // Every group gets a rectangle of exactly one row high at an exact place, so all
+                // capsules share one top and one baseline (egui's own row grew with each group
+                // and centred the later ones lower: a staircase with labels on).
+                let top = origin.y + r as f32 * (row_h + ROW_GAP);
+                let mut x = origin.x;
+                for i in next..next + n {
+                    let rect = Rect::from_min_size(pos2(x, top), vec2(widths[i].max(1.0) + 40.0, row_h));
+                    let w = ui
+                        .scope_builder(
+                            egui::UiBuilder::new().max_rect(rect).layout(Layout::left_to_right(Align::Center)),
+                            |ui| tool_group(ui, app, groups[i], labels, wide).width(),
+                        )
+                        .inner;
+                    if (w - widths[i]).abs() > 0.5 {
+                        ctx.data_mut(|d| d.insert_temp(width_id(i), w));
+                        changed = true;
+                    }
+                    x += w + GAP;
+                }
                 next += n;
             }
 
@@ -272,9 +300,21 @@ pub fn toolbar(app: &mut EditorApp, ui: &mut egui::Ui) {
                     let copy = ui.add(
                         egui::Button::new(RichText::new(copy_text).color(ON_ACCENT).strong())
                             .fill(ACCENT)
-                            .min_size(vec2(84.0, h)),
+                            .min_size(vec2(84.0, h))
+                            .sense(egui::Sense::click_and_drag()),
                     );
-                    if copy.on_hover_text(t("Copy to clipboard (Ctrl+C)")).clicked() {
+                    if copy.drag_started() {
+                        app.drag_out();
+                    }
+                    if copy
+                        .on_hover_text(format!(
+                            "{}\n{}\n{}",
+                            t("Copy to clipboard (Ctrl+C)"),
+                            t("Copy and close: Ctrl+Enter"),
+                            t("Drag into another app to put the screenshot there")
+                        ))
+                        .clicked()
+                    {
                         app.copy(ctx);
                     }
                     if ui
@@ -382,7 +422,7 @@ fn capsule(ui: &mut Ui, add: impl FnOnce(&mut Ui)) -> Rect {
         .corner_radius(CornerRadius::same(CAPSULE_RADIUS))
         .inner_margin(Margin::same(CAPSULE_MARGIN))
         .show(ui, |ui| {
-            ui.horizontal(|ui| {
+            ui.horizontal_centered(|ui| {
                 ui.spacing_mut().item_spacing.x = 2.0;
                 add(ui);
             });
@@ -437,7 +477,14 @@ fn icon_button(
     name: &str,
     draw: impl FnOnce(&Painter, Rect, Color32),
 ) -> Response {
-    let size = if label.is_some() { vec2(52.0, 46.0) } else { vec2(34.0, 32.0) };
+    // A label wider than the button (Background, Mockup, longer translations) widens it.
+    let size = match label {
+        Some(l) => {
+            let w = ui.painter().layout_no_wrap(l.to_string(), FontId::proportional(10.5), pal().text).size().x;
+            vec2((w + 14.0).max(52.0), 46.0)
+        }
+        None => vec2(34.0, 32.0),
+    };
     let (rect, resp) = ui.allocate_exact_size(size, Sense::click());
     let (bg, fg) = button_colors(ui, &resp, selected);
     ui.painter().rect_filled(rect, BUTTON_RADIUS, bg);
@@ -697,23 +744,24 @@ fn draw_mockup_icon(p: &Painter, r: Rect, c: Color32) {
 pub fn property_bar(app: &mut EditorApp, ui: &mut egui::Ui) {
     let ctx = &ui.ctx().clone();
     egui::Panel::top("props")
-        .frame(egui::Frame::NONE.fill(pal().panel_raised).inner_margin(Margin::symmetric(12, 6)))
+        .frame(egui::Frame::NONE.fill(pal().panel).inner_margin(Margin::symmetric(12, 6)))
         .show_separator_line(false)
         .show(ui, |ui| {
             ui.horizontal_top(|ui| {
-                // The groups wrap onto a second row instead of being cut off in a narrow window.
+                // The groups wrap onto a second row instead of being cut off in a narrow window
+                // (`group` starts a new row when it would not fit on this one).
                 let w = (ui.available_width() - 40.0).max(100.0);
                 ui.allocate_ui_with_layout(
                     vec2(w, 30.0),
                     Layout::left_to_right(Align::Center).with_main_wrap(true),
                     |ui| {
                         ui.set_min_height(30.0);
-                        ui.spacing_mut().item_spacing = vec2(8.0, 6.0);
+                        ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
                         properties(app, ctx, ui);
                     },
                 );
                 // The shortcuts overview, always in the same place at the right.
-                ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     let r = ui.add(egui::Button::new(RichText::new("?").strong()).min_size(vec2(28.0, 28.0)));
                     if r.on_hover_text(t("Keyboard shortcuts (F1)")).clicked() {
                         app.show_shortcuts = true;
@@ -813,22 +861,31 @@ fn properties(app: &mut EditorApp, ctx: &egui::Context, ui: &mut Ui) {
     }
 }
 
-/// A labelled, boxed group of related controls.
+/// A labelled group of related controls: no box, a muted label and room between groups, so
+/// the colours of the controls stand out. A group that does not fit on the row any more starts
+/// the next one (its width is remembered from the previous frame).
 pub fn group(ui: &mut Ui, label: &str, add: impl FnOnce(&mut Ui)) {
-    egui::Frame::NONE
-        .fill(pal().group)
-        .stroke(Stroke::new(1.0_f32, pal().border))
-        .corner_radius(CornerRadius::same(theme::radius(36.0)))
-        .inner_margin(Margin { left: 10, right: 8, top: 2, bottom: 2 })
-        .show(ui, |ui| {
-            ui.horizontal(|ui| {
-                ui.set_min_height(28.0);
-                ui.spacing_mut().item_spacing.x = 4.0;
-                ui.label(RichText::new(label).family(semibold()).color(pal().text));
-                ui.add_space(6.0);
-                add(ui);
-            });
-        });
+    let id = ui.scope_id().with(("prop_group", label));
+    let known = ui.ctx().data(|d| d.get_temp::<f32>(id));
+    let at_row_start = ui.cursor().min.x <= ui.max_rect().min.x + 1.0;
+    if known.is_some_and(|w| w > ui.available_size_before_wrap().x) && !at_row_start {
+        ui.end_row();
+    }
+    let rect = ui
+        .horizontal(|ui| {
+            ui.set_min_height(28.0);
+            ui.spacing_mut().item_spacing.x = 4.0;
+            ui.label(RichText::new(label).family(semibold()).color(pal().muted));
+            ui.add_space(4.0);
+            add(ui);
+        })
+        .response
+        .rect;
+    if known.is_none_or(|w| (w - rect.width()).abs() > 0.5) {
+        ui.ctx().data_mut(|d| d.insert_temp(id, rect.width()));
+        ui.ctx().request_repaint();
+    }
+    ui.add_space(12.0);
 }
 
 fn hint(ui: &mut Ui, text: &str) {
@@ -1085,7 +1142,7 @@ fn stamp_size(ui: &mut Ui, app: &mut EditorApp, style: Style) {
         .filter(|a| matches!(a.kind, Kind::Emoji(_)))
         .map(|a| a.rect().width().min(a.rect().height()).round());
     let mut v = sel.unwrap_or(style.font_size);
-    if ui.add(egui::Slider::new(&mut v, 16.0..=400.0).step_by(1.0).suffix(" px")).changed() {
+    if ui.add(egui::Slider::new(&mut v, 16.0..=400.0).step_by(1.0).suffix(" px").fixed_decimals(0)).changed() {
         app.styles[Tool::Emoji.index()].font_size = v;
         if let Some(id) = app.selected.filter(|_| sel.is_some()) {
             if let Some(a) = app.get_mut(id) {
@@ -1184,14 +1241,14 @@ fn no_fill_swatch(ui: &mut Ui, selected: bool) -> Response {
 
 fn width_slider(ui: &mut Ui, app: &mut EditorApp, tool: Tool, style: Style) {
     let mut w = style.width;
-    if ui.add(egui::Slider::new(&mut w, 0.0..=30.0).step_by(1.0).suffix(" px")).changed() {
+    if ui.add(egui::Slider::new(&mut w, 0.0..=30.0).step_by(1.0).suffix(" px").fixed_decimals(0)).changed() {
         app.apply_style(tool, |s| s.width = w);
     }
 }
 
 fn size_slider(ui: &mut Ui, app: &mut EditorApp, tool: Tool, style: Style) {
     let mut v = style.font_size;
-    if ui.add(egui::Slider::new(&mut v, 8.0..=160.0).step_by(1.0).suffix(" px")).changed() {
+    if ui.add(egui::Slider::new(&mut v, 8.0..=160.0).step_by(1.0).suffix(" px").fixed_decimals(0)).changed() {
         app.apply_style(tool, |s| s.font_size = v);
     }
 }
@@ -1242,9 +1299,10 @@ fn redact_props(ui: &mut Ui, ctx: &egui::Context, app: &mut EditorApp, style: St
 fn find_private_button(ui: &mut Ui, ctx: &egui::Context, app: &mut EditorApp) {
     if ui
         .button(t("Find private info"))
-        .on_hover_text(t(
-            "Reads the text and suggests what to hide: e-mail addresses, phone numbers, IBANs, card numbers, \
-             keys and passwords",
+        .on_hover_text(format!(
+            "{} (Ctrl+F)",
+            t("Reads the text and suggests what to hide: e-mail addresses, phone numbers, IBANs, card numbers, \
+             keys and passwords")
         ))
         .clicked()
     {
@@ -1313,9 +1371,9 @@ pub fn status_bar(app: &mut EditorApp, ui: &mut egui::Ui) {
                 let muted = pal().muted;
                 let v = app.view_rect();
                 let size = match (app.frame_layout(), app.frame.aspect.fixed_size()) {
-                    (Some(_), Some((w, h))) if app.frame.background_on => tf("{0} x {1} px (framed)", &[&w, &h]),
-                    (Some(l), _) => tf("{0} x {1} px (framed)", &[&l.size.x, &l.size.y]),
-                    _ => format!("{} x {} px", v.width(), v.height()),
+                    (Some(_), Some((w, h))) if app.frame.background_on => tf("{0} \u{d7} {1} px (framed)", &[&w, &h]),
+                    (Some(l), _) => tf("{0} \u{d7} {1} px (framed)", &[&l.size.x, &l.size.y]),
+                    _ => format!("{} \u{d7} {} px", v.width(), v.height()),
                 };
                 ui.label(RichText::new(size).color(muted).small());
                 status_divider(ui);
@@ -1342,6 +1400,17 @@ pub fn status_bar(app: &mut EditorApp, ui: &mut egui::Ui) {
                         }
                     } else if app.unsaved {
                         ui.label(RichText::new(t("Not copied or saved yet")).color(muted).small());
+                    }
+                    // Private info was found while the text was read: one click hides it.
+                    if !app.found.is_empty() && app.privacy.is_none() {
+                        let n = app.found.len();
+                        if ui
+                            .link(RichText::new(tf("Private info found: {0}", &[&n])).small())
+                            .on_hover_text(t("Show what to hide (Ctrl+F)"))
+                            .clicked()
+                        {
+                            app.find_private(ctx);
+                        }
                     }
                     if app.eyedropper.is_some() {
                         ui.label(
@@ -1490,7 +1559,7 @@ pub fn shortcuts_window(app: &mut EditorApp, ctx: &egui::Context) {
                     }
                 });
                 section(&mut cols[1], t("Editing"));
-                let rows: [(&str, &str); 20] = [
+                let rows: [(&str, &str); 24] = [
                     ("Ctrl", t("Hold: select / move with any tool")),
                     ("Shift", t("While drawing: straight lines, squares")),
                     ("Del", t("Delete the selection")),
@@ -1499,6 +1568,10 @@ pub fn shortcuts_window(app: &mut EditorApp, ctx: &egui::Context) {
                     ("Ctrl+Z", t("Undo")),
                     ("Ctrl+Y", t("Redo")),
                     ("Ctrl+C", t("Copy to clipboard")),
+                    ("Ctrl+Enter", t("Copy and close the editor")),
+                    ("Ctrl+V", t("Paste a picture as an object")),
+                    ("Ctrl+D", t("Duplicate the selection")),
+                    ("Ctrl+F", t("Find private info")),
                     ("Ctrl+A", t("Select all text (OCR tool)")),
                     ("Ctrl+S", t("Save to the screenshots folder")),
                     ("Ctrl+Shift+S", t("Save as")),

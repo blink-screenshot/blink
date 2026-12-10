@@ -104,10 +104,34 @@ pub enum Orientation {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Fit {
+    /// Fill when that crops at most `AUTO_MAX_CROP` of the screenshot, else Fit: nothing of
+    /// note is ever cut off without asking.
+    Auto,
     /// Cover the whole screen, cropping what does not fit.
     Fill,
     /// Show the whole screenshot, black bars where it does not fill the screen.
     Fit,
+}
+
+/// The most of a screenshot `Fit::Auto` lets Fill crop away.
+pub const AUTO_MAX_CROP: f32 = 0.02;
+
+impl Fit {
+    /// Fill or Fit for a screenshot of aspect ratio `shot` (width / height) on a screen of
+    /// aspect ratio `screen`.
+    pub fn resolved(self, shot: f32, screen: f32) -> Fit {
+        match self {
+            Fit::Auto => {
+                let lost = 1.0 - shot.min(screen) / shot.max(screen).max(f32::EPSILON);
+                if lost <= AUTO_MAX_CROP {
+                    Fit::Fill
+                } else {
+                    Fit::Fit
+                }
+            }
+            f => f,
+        }
+    }
 }
 
 /// Which part stays visible when Fill crops the screenshot.
@@ -171,7 +195,7 @@ impl Default for FrameSettings {
             aspect: Aspect::Auto,
             device: None,
             orientation: Orientation::Auto,
-            fit: Fit::Fill,
+            fit: Fit::Auto,
             align: Align::Center,
             finish: Finish::Dark,
             url: String::new(),
@@ -500,7 +524,7 @@ impl Device {
         if self.flexible() {
             self.display_name().to_string()
         } else {
-            format!("{}  ({} x {})", self.display_name(), self.res.0, self.res.1)
+            format!("{}  ({} \u{d7} {})", self.display_name(), self.res.0, self.res.1)
         }
     }
     /// The name in the interface language (product names stay as they are).
@@ -1098,21 +1122,22 @@ pub fn layout(s: &FrameSettings, iw: f32, ih: f32) -> Option<Layout> {
     let (content, shot, clip, radii, letterbox, device) = if s.mockup_on {
         let (d, rotated) = resolve_device(s, iw, ih);
         // Screen size in output pixels, chosen so the screenshot keeps its native resolution.
-        let (sw, sh, k) = if d.flexible() {
-            (iw, ih, 1.0)
+        let (sw, sh, k, letterbox) = if d.flexible() {
+            (iw, ih, 1.0, false)
         } else {
             let (rw, rh) = if rotated { (d.res.1, d.res.0) } else { d.res };
             let ar = rw as f32 / rh as f32;
-            let sh = match s.fit {
-                Fit::Fill => (iw / ar).min(ih),
+            let fit = s.fit.resolved(iw / ih, ar);
+            let sh = match fit {
                 Fit::Fit => (iw / ar).max(ih),
+                _ => (iw / ar).min(ih),
             };
             let sw = sh * ar;
-            let k = match s.fit {
-                Fit::Fill => (sw / iw).max(sh / ih),
+            let k = match fit {
                 Fit::Fit => (sw / iw).min(sh / ih),
+                _ => (sw / iw).max(sh / ih),
             };
-            (sw, sh, k)
+            (sw, sh, k, fit == Fit::Fit)
         };
         let (lw, lh) = if rotated { (sh, sw) } else { (sw, sh) };
         let g = geometry(d.model, lw, lh);
@@ -1135,7 +1160,7 @@ pub fn layout(s: &FrameSettings, iw: f32, ih: f32) -> Option<Layout> {
         };
         let shot = Rect::from_min_size(screen.min + (screen.size() - size) * a, size);
         let placed = Placed { device: d, geom: g, tf };
-        (content, shot, screen, radii, s.fit == Fit::Fit && !d.flexible(), Some(placed))
+        (content, shot, screen, radii, letterbox, Some(placed))
     } else {
         let r = Rect::from_min_size(Pos2::ZERO, vec2(iw, ih));
         (r.size(), r, r, [s.radius.max(0.0); 4], false, None)
@@ -1457,7 +1482,12 @@ mod tests {
 
     #[test]
     fn fill_covers_and_fit_contains() {
-        let mut s = FrameSettings { mockup_on: true, device: Some("iphone-15-pro".into()), ..Default::default() };
+        let mut s = FrameSettings {
+            mockup_on: true,
+            device: Some("iphone-15-pro".into()),
+            fit: Fit::Fill,
+            ..Default::default()
+        };
         s.orientation = Orientation::Portrait;
         let l = layout(&s, 1000.0, 2000.0).unwrap();
         assert!(l.shot.width() >= l.clip.width() - 0.01 && l.shot.height() >= l.clip.height() - 0.01);
@@ -1466,6 +1496,16 @@ mod tests {
         let l = layout(&s, 1000.0, 2000.0).unwrap();
         assert!(l.shot.width() <= l.clip.width() + 0.01 && l.shot.height() <= l.clip.height() + 0.01);
         assert!(l.letterbox);
+    }
+
+    #[test]
+    fn auto_fills_unless_that_crops_too_much() {
+        // Nearly the screen's shape: filled, the crop is a sliver.
+        assert_eq!(Fit::Auto.resolved(1.6, 1.6 * (1.0 - AUTO_MAX_CROP / 2.0)), Fit::Fill);
+        // A tall page in a wide screen: shown whole.
+        assert_eq!(Fit::Auto.resolved(0.5, 16.0 / 9.0), Fit::Fit);
+        assert_eq!(Fit::Fill.resolved(0.5, 16.0 / 9.0), Fit::Fill);
+        assert_eq!(FrameSettings::default().fit, Fit::Auto);
     }
 
     #[test]

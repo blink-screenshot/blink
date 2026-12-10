@@ -17,7 +17,7 @@ name = "Blink"
 path = "src/main.rs"
 
 [dependencies]
-eframe = { version = "=0.38.0", default-features = false, features = ["glow", "default_fonts", "x11", "wayland"] }
+eframe = { version = "=0.38.0", default-features = false, features = ["glow", "default_fonts", "x11", "wayland", "clipboard"] }
 # The same egui as eframe's, for the emoji / icon fonts egui had by default before 0.38 (the
 # color picker's copy button).
 egui = { version = "=0.38.0", default-features = false, features = ["monochrome_emoji_fonts"] }
@@ -81,7 +81,10 @@ windows = { version = "0.58", default-features = false, features = [
     "Win32_Graphics_Gdi",
     "Win32_Media_MediaFoundation",
     "Win32_System_Com",
+    "Win32_System_Ole",
+    "Win32_System_SystemServices",
     "Win32_System_WinRT",
+    "Win32_UI_Shell",
 ] }
 
 [build-dependencies]

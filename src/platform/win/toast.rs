@@ -81,9 +81,10 @@ pub fn show(
     body: &str,
     click_action: u32,
     buttons: &[Button],
+    image: Option<&std::path::Path>,
 ) -> windows::core::Result<ToastNotification> {
     let xml = XmlDocument::new()?;
-    xml.LoadXml(&HSTRING::from(toast_xml::toast(token, title, body, click_action, buttons)))?;
+    xml.LoadXml(&HSTRING::from(toast_xml::toast(token, title, body, click_action, buttons, image)))?;
     let toast = ToastNotification::CreateToastNotification(&xml)?;
     let target = hwnd as isize;
     toast.Activated(&TypedEventHandler::<ToastNotification, IInspectable>::new(move |_, args| {

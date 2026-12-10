@@ -64,11 +64,10 @@ impl Mode {
     }
 
     /// The key for this mode: F and A capture the screen(s) right away, S switches to
-    /// scrolling capture, T to copying text, R to recording. Region / window is where the
-    /// overlay starts, so it has none.
+    /// scrolling capture, T to copying text, R to recording, W back to region / window.
     pub fn key(self) -> Option<&'static str> {
         match self {
-            Mode::Region => None,
+            Mode::Region => Some("W"),
             Mode::Screen => Some("F"),
             Mode::AllScreens => Some("A"),
             Mode::Scroll => Some("S"),
@@ -77,10 +76,10 @@ impl Mode {
         }
     }
 
-    /// The color of the selection and the active segment in this mode.
+    /// The color of the selection and the active segment in this mode: the accent ("chosen"),
+    /// except red for recording, which means something of its own.
     pub fn color(self) -> Color32 {
         match self {
-            Mode::Scroll => rgb(theme::hex::SIGNAL),
             Mode::Record => theme::RECORD,
             _ => theme::ACCENT,
         }
@@ -94,7 +93,8 @@ impl Mode {
                 (vec![drag], t("region")),
                 (vec![click], t("window")),
                 (vec!["Ctrl", click], t("inner pane")),
-                (vec![space], t("next mode")),
+                (vec!["Shift"], t("adjust")),
+                (vec!["L"], t("last area")),
                 (vec![esc], t("cancel")),
             ],
             Mode::Screen | Mode::AllScreens => vec![
@@ -460,6 +460,8 @@ struct Segment {
     icon: Area,
     label_x: f32,
     key: Option<Area>,
+    /// Its name is shown (always, except in the compact bar).
+    named: bool,
 }
 
 struct HelpItem {
@@ -473,6 +475,8 @@ struct HelpItem {
 /// Where everything on the bar goes, in pixels, relative to the top-left of the panel.
 pub struct Layout {
     pub mode: Mode,
+    /// The compact bar (see `compact_for`).
+    pub compact: bool,
     pub scale: f32,
     /// Size of the panel.
     pub w: i32,
@@ -508,7 +512,20 @@ const HELP_GAP: f32 = 18.0;
 const GRIP_W: f32 = 22.0;
 
 impl Layout {
+    /// Whether a monitor `monitor_w` pixels wide gets the compact bar (only the active mode has
+    /// its name next to its icon): when the full bar of any mode would take more than half of
+    /// its width, so the top of the screen stays free on small screens and at high scaling.
+    /// Decided once per capture, so the bar does not change shape between modes.
+    pub fn compact_for(scale: f32, fonts: &Fonts, monitor_w: i32) -> bool {
+        Mode::ALL.into_iter().any(|m| Self::build(m, scale, fonts, false).w * 2 > monitor_w)
+    }
+
+    #[cfg(test)]
     pub fn new(mode: Mode, scale: f32, fonts: &Fonts) -> Self {
+        Self::build(mode, scale, fonts, false)
+    }
+
+    pub fn build(mode: Mode, scale: f32, fonts: &Fonts, compact: bool) -> Self {
         let sc = scale.max(0.5);
         let semi = &fonts.semibold;
         let key_w = |s: &str, em: f32, pad: f32| (text_width(semi, em * sc, s) + 2.0 * pad * sc).max(20.0 * sc).round();
@@ -519,15 +536,16 @@ impl Layout {
         let top = PAD * sc;
         let mut segments = Vec::new();
         for m in Mode::ALL {
-            let label_w = text_width(semi, LABEL_EM * sc, m.label());
+            let named = !compact || m == mode;
+            let label_w = if named { 8.0 * sc + text_width(semi, LABEL_EM * sc, m.label()) } else { 0.0 };
             let kw = m.key().map(|k| key_w(k, KEY_EM, 6.0));
-            let w = SEG_PAD * sc + ICON * sc + 8.0 * sc + label_w + kw.map_or(0.0, |k| 9.0 * sc + k) + SEG_PAD * sc;
+            let w = SEG_PAD * sc + ICON * sc + label_w + kw.map_or(0.0, |k| 9.0 * sc + k) + SEG_PAD * sc;
             let area = Area::new(x, top, w, SEG_H * sc);
             let icon = Area::new(x + SEG_PAD * sc, area.cy() - ICON * sc / 2.0, ICON * sc, ICON * sc);
             let label_x = icon.x + icon.w + 8.0 * sc;
             let key =
                 kw.map(|k| Area::new(area.x + area.w - SEG_PAD * sc - k, area.cy() - KEY_H * sc / 2.0, k, KEY_H * sc));
-            segments.push(Segment { mode: m, area, icon, label_x, key });
+            segments.push(Segment { mode: m, area, icon, label_x, key, named });
             x = area.x + area.w + SEG_GAP * sc;
         }
         x += 4.0 * sc;
@@ -556,23 +574,17 @@ impl Layout {
             hx = item.label_x + text_width(&fonts.regular, HELP_EM * sc, label) + HELP_GAP * sc;
             help.push(item);
         }
-        let help_w = grip_w + hx - HELP_GAP * sc + 2.0 * HELP_PAD * sc;
-
-        // Both rows centered, right of the grip, in the wider of the two.
+        // Both rows start on one line, right of the grip: the help row under the first mode,
+        // so it does not jump about when a mode with a shorter help row is chosen. The close
+        // button stays at the right edge.
+        let help_x = segments[0].area.x + SEG_PAD * sc;
+        let help_w = help_x + hx - HELP_GAP * sc + HELP_PAD * sc;
         let w = row_w.max(help_w).round();
-        let dx = ((w - row_w) / 2.0).round();
-        for s in &mut segments {
-            s.area.x += dx;
-            s.icon.x += dx;
-            s.label_x += dx;
-            if let Some(k) = &mut s.key {
-                k.x += dx;
-            }
-        }
+        let dx = (w - row_w).round();
         let (mut separator, mut close) = (separator, close);
         separator.x += dx;
         close.x += dx;
-        let hdx = ((w - help_w) / 2.0 + grip_w + HELP_PAD * sc).round();
+        let hdx = help_x.round();
         for item in &mut help {
             for (a, _) in &mut item.keys {
                 a.x += hdx;
@@ -588,6 +600,7 @@ impl Layout {
 
         Layout {
             mode,
+            compact,
             scale: sc,
             w: w as i32,
             h: h as i32,
@@ -685,14 +698,18 @@ impl Layout {
             }
             let fg = if active { theme::INK } else { DARK.text };
             icon(&mut pix, mode_glyph(s.mode), at(s.icon), fg, bg);
-            draw_text(&mut pix, semi, LABEL_EM * sc, s.label_x + m, a.cy(), fg, s.mode.label());
+            if s.named {
+                draw_text(&mut pix, semi, LABEL_EM * sc, s.label_x + m, a.cy(), fg, s.mode.label());
+            }
             if let (Some(k), Some(text)) = (s.key, s.mode.key()) {
-                let (face, rim) = if active {
-                    (mix(bg, theme::INK, 0.16), mix(bg, theme::INK, 0.3))
+                // On an active segment a light cap with a dark letter: readable on the pink
+                // and on the red of recording alike.
+                let (face, rim, kc) = if active {
+                    (mix(bg, rgb(0xFFFFFF), 0.78), mix(bg, theme::INK, 0.25), theme::INK)
                 } else {
-                    (DARK.control, DARK.control_strong)
+                    (DARK.control, DARK.control_strong, DARK.text)
                 };
-                key_cap(&mut pix, semi, KEY_EM * sc, at(k), text, face, rim, fg, sc);
+                key_cap(&mut pix, semi, KEY_EM * sc, at(k), text, face, rim, kc, sc);
             }
         }
         fill(&mut pix, rrect(at(self.separator), [0.0; 4]), DARK.border, 1.0);
@@ -877,8 +894,8 @@ mod tests {
             crate::i18n::set_language(lang);
             for (i, mode) in Mode::ALL.into_iter().enumerate() {
                 let hover = (mode == Mode::Region).then_some(Hit::Mode(Mode::Screen));
-                for scale in [1.0, 2.0] {
-                    let l = Layout::new(mode, scale, &fonts);
+                for (scale, compact) in [(1.0, false), (2.0, false), (1.0, true)] {
+                    let l = Layout::build(mode, scale, &fonts, compact);
                     let mut pix =
                         Pixmap::new(l.w as u32 + 2 * l.margin as u32, l.h as u32 + 2 * l.margin as u32).unwrap();
                     pix.fill(tiny_skia::Color::from_rgba8(24, 28, 40, 255));
@@ -891,7 +908,8 @@ mod tests {
                         Transform::identity(),
                         None,
                     );
-                    let path = std::path::Path::new(&dir).join(format!("bar-{name}-{i}-{scale}x.png"));
+                    let path = std::path::Path::new(&dir)
+                        .join(format!("bar-{name}-{i}-{scale}x{}.png", if compact { "-compact" } else { "" }));
                     pix.save_png(path).unwrap();
                 }
             }

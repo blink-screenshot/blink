@@ -1,5 +1,6 @@
 //! First-start window (`Blink --welcome`, opened once by the tray process): the capture
-//! hotkey, the Windows 11 Print Screen setting with a button to fix it, and a test capture.
+//! hotkey, the Windows 11 Print Screen setting with a button to fix it, what happens after a
+//! capture, and a test capture.
 
 use crate::config::{Config, VK_SNAPSHOT};
 use crate::i18n::{t, tf, Language};
@@ -12,8 +13,8 @@ use std::time::{Duration, Instant};
 pub fn run() -> Result<(), String> {
     let mut viewport = egui::ViewportBuilder::default()
         .with_title(t("Welcome to Blink"))
-        .with_inner_size([520.0, 470.0])
-        .with_min_inner_size([460.0, 420.0])
+        .with_inner_size([540.0, 590.0])
+        .with_min_inner_size([480.0, 560.0])
         .with_app_id("blink-welcome");
     if let Ok(icon) = eframe::icon_data::from_png_bytes(include_bytes!("../assets/blink.png")) {
         viewport = viewport.with_icon(Arc::new(icon));
@@ -44,6 +45,42 @@ struct WelcomeApp {
     logo: egui::TextureHandle,
 }
 
+/// The three ways of working the welcome window offers.
+#[derive(Clone, Copy, PartialEq)]
+enum After {
+    Edit,
+    Copy,
+    Ask,
+}
+
+impl WelcomeApp {
+    fn after(&self) -> After {
+        if self.cfg.after_capture_ask {
+            After::Ask
+        } else if self.cfg.after_capture_open_editor {
+            After::Edit
+        } else {
+            After::Copy
+        }
+    }
+
+    /// Saves the choice right away: the tray process reads it on the next capture.
+    fn set_after(&mut self, a: After) {
+        let mut c = Config::load();
+        c.after_capture_ask = a == After::Ask;
+        c.after_capture_open_editor = a == After::Edit;
+        c.after_capture_pin = false;
+        if a != After::Ask {
+            // Both promise the screenshot is on the clipboard.
+            c.after_capture_copy = true;
+        }
+        if c.save().is_ok() {
+            platform::notify_resident_reload();
+        }
+        self.cfg = c;
+    }
+}
+
 fn step(ui: &mut egui::Ui, n: u32, title: &str, add: impl FnOnce(&mut egui::Ui)) {
     ui.horizontal_top(|ui| {
         let (r, _) = ui.allocate_exact_size(vec2(26.0, 26.0), egui::Sense::hover());
@@ -69,8 +106,14 @@ impl eframe::App for WelcomeApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = &ui.ctx().clone();
         if self.checked.elapsed() > Duration::from_secs(1) {
+            let was = self.snipping;
             self.snipping = platform::print_screen_opens_snipping();
             self.checked = Instant::now();
+            if was && !self.snipping {
+                // The user switched the Windows setting off: have the tray process register
+                // Print Screen again, so no restart is needed.
+                platform::notify_resident_reload();
+            }
         }
         ctx.request_repaint_after(Duration::from_secs(1));
         egui::CentralPanel::default()
@@ -101,7 +144,7 @@ impl eframe::App for WelcomeApp {
                         }
                     });
                 });
-                ui.label(RichText::new(t("Three things to know, then you are ready.")).color(pal().muted));
+                ui.label(RichText::new(t("A few things to know, then you are ready.")).color(pal().muted));
                 ui.add_space(16.0);
 
                 let hk = self.cfg.hotkeys.region;
@@ -122,14 +165,35 @@ impl eframe::App for WelcomeApp {
                             {
                                 platform::open_keyboard_settings();
                             }
-                            ui.label(RichText::new(t("After switching it off, restart Blink from the tray menu (Exit, then start it again).")).small().color(pal().muted));
+                            ui.label(RichText::new(t("Blink picks up the key as soon as it is off.")).small().color(pal().muted));
                         });
                     } else {
                         ui.label(RichText::new(format!("\u{2714} {}", t("Print Screen goes to Blink. All set."))).color(pal().ok));
                     }
                 });
 
-                step(ui, 3, t("Try it"), |ui| {
+                let current = self.after();
+                let mut chosen = current;
+                step(ui, 3, t("After a capture"), |ui| {
+                    ui.spacing_mut().item_spacing.y = 2.0;
+                    for (a, label, hint) in [
+                        (After::Edit, t("Edit first"), t("The editor opens, the screenshot is already copied.")),
+                        (After::Copy, t("Copy right away"), t("Like Win+Shift+S. The notification can still open the editor.")),
+                        (After::Ask, t("Ask me each time"), t("A menu: edit, copy, save or pin.")),
+                    ] {
+                        ui.horizontal(|ui| {
+                            ui.radio_value(&mut chosen, a, label);
+                            ui.label(RichText::new(hint).small().color(pal().muted));
+                        });
+                    }
+                    ui.add_space(4.0);
+                    ui.label(RichText::new(t("You can change this later in Settings > General.")).small().color(pal().muted));
+                });
+                if chosen != current {
+                    self.set_after(chosen);
+                }
+
+                step(ui, 4, t("Try it"), |ui| {
                     ui.label(t("Take a capture now: drag over part of the screen, then draw on it in the editor and press Copy."));
                     ui.add_space(4.0);
                     if ui

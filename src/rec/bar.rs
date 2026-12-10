@@ -166,11 +166,21 @@ impl Layout {
             }
         }
 
-        // The red dot (gray while paused) and the time.
-        let mut pb = PathBuilder::new();
-        pb.push_circle(self.dot.0 + m, self.dot.1 + m, 5.0 * sc);
-        let dot_c = if state.paused { DARK.muted } else { theme::RECORD };
-        fill(&mut pix, pb.finish(), dot_c, 1.0);
+        // The red dot (gray while paused) and the time. Saving: a check mark instead, so it is
+        // clear the recording itself is over.
+        if self.saving {
+            let (cx, cy, u) = (self.dot.0 + m, self.dot.1 + m, sc);
+            let mut pb = PathBuilder::new();
+            pb.move_to(cx - 5.0 * u, cy);
+            pb.line_to(cx - 1.5 * u, cy + 3.5 * u);
+            pb.line_to(cx + 5.0 * u, cy - 4.0 * u);
+            stroke(&mut pix, pb.finish(), DARK.ok, 2.0 * u);
+        } else {
+            let mut pb = PathBuilder::new();
+            pb.push_circle(self.dot.0 + m, self.dot.1 + m, 5.0 * sc);
+            let dot_c = if state.paused { DARK.muted } else { theme::RECORD };
+            fill(&mut pix, pb.finish(), dot_c, 1.0);
+        }
         let time_c = if state.paused { DARK.muted } else { DARK.text };
         draw_text(
             &mut pix,
@@ -186,15 +196,15 @@ impl Layout {
         if self.saving {
             let a = at(self.pause);
             let p = state.saving.unwrap_or(0.0).clamp(0.0, 1.0);
+            // The text on the plain button, the progress as a thin accent line under it: no
+            // recording red, and nothing runs through the text.
             fill(&mut pix, rrect(a, [seg_r; 4]), DARK.control, 1.0);
-            fill(
-                &mut pix,
-                rrect(Area { w: (a.w * p).max(seg_r * 2.0).min(a.w), ..a }, [seg_r; 4]),
-                theme::RECORD,
-                0.35,
-            );
+            let bar_h = (3.0 * sc).round().max(2.0);
+            let track = Area { x: a.x + 8.0 * sc, y: a.y + a.h - bar_h - 4.0 * sc, w: a.w - 16.0 * sc, h: bar_h };
+            fill(&mut pix, rrect(track, [bar_h / 2.0; 4]), DARK.control_strong, 1.0);
+            fill(&mut pix, rrect(Area { w: (track.w * p).max(bar_h), ..track }, [bar_h / 2.0; 4]), theme::ACCENT, 1.0);
             let label = tf("Saving... {0}%", &[&((p * 100.0) as u32)]);
-            draw_text(&mut pix, &fonts.regular, TEXT_EM * sc, a.x + 9.0 * sc, a.cy(), DARK.text, &label);
+            draw_text(&mut pix, &fonts.regular, TEXT_EM * sc, a.x + 9.0 * sc, a.cy() - 2.0 * sc, DARK.text, &label);
             return Some(pix);
         }
 

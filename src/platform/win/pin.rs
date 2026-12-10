@@ -53,8 +53,8 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     WA_INACTIVE, WMSZ_BOTTOM, WMSZ_TOP, WMSZ_TOPLEFT, WMSZ_TOPRIGHT, WM_ACTIVATE, WM_CLOSE, WM_CONTEXTMENU,
     WM_DPICHANGED, WM_ENTERSIZEMOVE, WM_ERASEBKGND, WM_EXITSIZEMOVE, WM_GETMINMAXINFO, WM_KEYDOWN, WM_LBUTTONDBLCLK,
     WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_NCCALCSIZE, WM_NCCREATE, WM_NCDESTROY, WM_NCHITTEST,
-    WM_NCLBUTTONDBLCLK, WM_PAINT, WM_SIZE, WM_SIZING, WM_TIMER, WNDCLASSEXW, WS_EX_TOPMOST, WS_MINIMIZEBOX, WS_POPUP,
-    WS_THICKFRAME,
+    WM_NCLBUTTONDBLCLK, WM_NCLBUTTONDOWN, WM_PAINT, WM_SIZE, WM_SIZING, WM_TIMER, WNDCLASSEXW, WS_EX_TOPMOST,
+    WS_MINIMIZEBOX, WS_POPUP, WS_THICKFRAME,
 };
 
 const CLASS: &str = "BlinkPinWindow";
@@ -410,6 +410,18 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             0
         }
         // A double-click on the screenshot (a "caption" for dragging): back to 100%.
+        // Ctrl+drag on the screenshot: into another app, instead of moving the pin.
+        WM_NCLBUTTONDOWN if wp == HTCAPTION as usize && GetKeyState(VK_CONTROL as i32) < 0 => {
+            if let Some(img) = pin.rgba() {
+                let meta = pin.meta.sized(img.width(), img.height());
+                let path = crate::config::Config::load().next_output_path_for(&meta);
+                let name = path.file_stem().map_or_else(|| "Blink".to_string(), |s| s.to_string_lossy().into_owned());
+                if let Some(file) = super::drag::drag_file(&img, &name) {
+                    super::drag::drag_out_file_threaded(file);
+                }
+            }
+            0
+        }
         WM_NCLBUTTONDBLCLK if wp == HTCAPTION as usize => {
             zoom_to(hwnd, pin, 1.0);
             0

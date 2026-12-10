@@ -41,7 +41,6 @@
     --accent: #ff2e93;
     --accent-soft: #ffb3d9;
     --accent-dim: #e04c95;
-    --signal: #22d3ee;
     --radius: 14px;
     --maxw: 1120px;
     --font: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, "Inter", Roboto, sans-serif;
@@ -166,7 +165,6 @@
   /* capture chips */
   .chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 22px; }
   .chip { padding: 7px 13px; border-radius: 999px; background: var(--group); border: 1px solid var(--border); font-size: .9rem; color: var(--text); }
-  .chip.scroll { border-color: var(--signal); color: #a5f3fc; }
 
   /* cards */
   .grid { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); }
@@ -447,7 +445,7 @@
             <span class="chip">Screen under the mouse</span>
             <span class="chip">All screens</span>
             <span class="chip">Active window</span>
-            <span class="chip scroll">Scrolling page</span>
+            <span class="chip">Scrolling</span>
           </div>
           <ul class="ticks">
             <li>Window edges without the invisible resize border or shadow that Windows adds.</li>
@@ -463,7 +461,7 @@
         </div>
         <div>
           <figure>
-            <img src="img/capture-bar.png" width="932" height="108" loading="lazy" alt="The mode bar of the capture overlay: Region / window (active, in pink), This screen (F), All screens (A), Scrolling (S), Text (T), Record (R), and a second row with Drag = region, Click = window, Ctrl + Click = inner pane, Space = next mode, Esc = cancel.">
+            <img src="img/capture-bar.png" width="964" height="108" loading="lazy" alt="The mode bar of the capture overlay: Region / window (active, in pink, W), This screen (F), All screens (A), Scrolling (S), Text (T), Record (R), and a second row with Drag = region, Click = window, Ctrl + Click = inner pane, Shift = adjust, L = last area, Esc = cancel.">
             <figcaption>The mode bar of the capture overlay.</figcaption>
           </figure>
           <div class="card" style="margin-top:20px">
@@ -472,12 +470,12 @@
             <table class="keys">
               <thead><tr><th>Action</th><th>Default hotkey</th></tr></thead>
               <tbody>
-                <tr><td>Region or window</td><td><kbd>Print Screen</kbd></td></tr>
+                <tr><td>Region / window</td><td><kbd>Print Screen</kbd></td></tr>
                 <tr><td>Screen under the mouse</td><td><kbd>Shift</kbd> + <kbd>Print Screen</kbd></td></tr>
                 <tr><td>Active window</td><td><kbd>Alt</kbd> + <kbd>Print Screen</kbd></td></tr>
-                <tr><td>Scrolling page</td><td><kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>Print Screen</kbd></td></tr>
-                <tr><td>Copy text from the screen</td><td><kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>Print Screen</kbd></td></tr>
-                <tr><td>Record the screen (again to stop)</td><td><kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>Print Screen</kbd></td></tr>
+                <tr><td>Scrolling</td><td><kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>Print Screen</kbd></td></tr>
+                <tr><td>Text (copy it from the screen)</td><td><kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>Print Screen</kbd></td></tr>
+                <tr><td>Record (again to stop)</td><td><kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>Print Screen</kbd></td></tr>
                 <tr><td>Capture menu</td><td><kbd>Ctrl</kbd> + <kbd>Print Screen</kbd></td></tr>
                 <tr><td>Repeat last capture</td><td>Your choice</td></tr>
               </tbody>

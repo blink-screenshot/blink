@@ -33,12 +33,16 @@ impl View {
     }
 }
 
+/// Key of the canvas size of the last frame (points), for the editor's starting zoom.
+pub const CANVAS_SIZE: &str = "canvas_size";
+
 pub fn show(app: &mut EditorApp, ui: &mut egui::Ui) {
     let ctx = &ui.ctx().clone();
     egui::CentralPanel::default().frame(egui::Frame::NONE.fill(theme::pal().canvas)).show(ui, |ui| {
         let avail = ui.available_rect_before_wrap();
         let (resp, painter) = ui.allocate_painter(avail.size(), Sense::click_and_drag());
         let canvas = resp.rect;
+        ctx.data_mut(|d| d.insert_temp(egui::Id::unique(CANVAS_SIZE), canvas.size()));
         let ppp = ctx.pixels_per_point();
         let view_rect = app.view_rect();
         // The "document" is what gets exported: the framed output, or the (cropped) image.
@@ -89,7 +93,15 @@ pub fn show(app: &mut EditorApp, ui: &mut egui::Ui) {
                 painter.image(tex, doc_screen, Rect::from_min_max(Pos2::ZERO, pos2(1.0, 1.0)), Color32::WHITE);
             }
             _ => {
-                painter.rect_filled(img_screen.expand(1.0), 0.0, Color32::from_black_alpha(90));
+                // A soft shadow, and a hairline: on the near-black canvas the shadow alone
+                // vanishes, and a dark screenshot (an IDE, a terminal) would have no edge.
+                painter.rect_filled(img_screen.expand(3.0), 3.0, Color32::from_black_alpha(60));
+                painter.rect_stroke(
+                    img_screen.expand(0.5),
+                    0.0,
+                    egui::Stroke::new(1.0_f32, theme::pal().border),
+                    egui::StrokeKind::Outside,
+                );
                 for t in &app.tiles {
                     let part = t.rect.intersect(view_rect);
                     if !part.is_positive() {
@@ -1009,7 +1021,7 @@ fn paint_crop(p: &Painter, img: Rect, sel: Rect, sel_img: Rect) {
     p.rect_stroke(sel, 0.0, Stroke::new(1.0_f32, Color32::from_white_alpha(150)), StrokeKind::Outside);
     corner_marks(p, sel, 3.0, theme::ACCENT);
     // Size label as a pill in the accent color, above the selection (inside when there is no room).
-    let label = format!("{} x {}", sel_img.width().round(), sel_img.height().round());
+    let label = format!("{} \u{d7} {}", sel_img.width().round(), sel_img.height().round());
     let galley = p.layout_no_wrap(label, FontId::proportional(12.0), theme::INK);
     let size = galley.size() + vec2(16.0, 7.0);
     let mut min = sel.left_top() - vec2(0.0, size.y + 8.0);

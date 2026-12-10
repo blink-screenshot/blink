@@ -100,7 +100,9 @@ The repository is public, so the check needs no token or account. GitHub allows 
 | `src/platform/win/rec/` | screen recording on Windows: the recorder process and its windows (`recorder`), DXGI and GDI capture (`dxgi`), Media Foundation (`mf`), mouse and keyboard hooks (`hooks`), files on the clipboard |
 | `src/clip_ui.rs` | the clip window: play, trim, overlays on and off, save as MP4 or GIF |
 | `src/platform/win/toast.rs`, `src/toast_xml.rs` | notifications with buttons |
-| `src/platform/win/tray_icons.rs` | icons in the tray menu |
+| `src/line_icons.rs` | the line icons of the tray menu and the settings pages (portable) |
+| `src/platform/win/tray_icons.rs` | tray menu icons as Windows bitmaps |
+| `src/platform/win/drag.rs` | dragging a screenshot out of the editor or a pin into another app |
 | `src/theme.rs` | all colours of the app (contrast is tested) |
 | `src/settings_ui.rs` | settings window |
 | `src/welcome_ui.rs` | welcome window on first start |
@@ -124,10 +126,9 @@ Near-black ("ink") with one hot pink accent, taken from the logo. Every colour o
 | Accent (active, selected, primary button, icon tile) | hot pink | `#FF2E93` |
 | Accent dim (text on dark surfaces) | muted pink | `#E04C95` |
 | Accent deep (text on light surfaces) | deep pink | `#C41A63` |
-| Signal (scrolling capture only) | cyan | `#22D3EE` |
 | Success / warning / error (dark theme) | green / amber / coral | `#4ADE80` / `#FBBF24` / `#FF7A6B` |
 
-Rules: text and icons on the accent are always ink (ink on hot pink is 5.5:1, above WCAG AA); the accent means "active or primary", never decoration, so success is green and errors are coral; scrolling capture is cyan so the two capture modes never look alike. Tests in `theme.rs` guard the contrast. Annotation colours are functional and separate from the brand.
+Rules: text and icons on the accent are always ink (ink on hot pink is 5.5:1, above WCAG AA); the accent means "active or primary", never decoration, so success is green and errors are coral. Every capture mode is pink except recording, which is red: the one mode that keeps running needs to stand out. Tests in `theme.rs` guard the contrast. Annotation colours are functional and separate from the brand.
 
 **Shapes.** The icon tile has a corner radius of 58/256 of its side, and its corner marks run parallel to that edge. The interface follows the same rule: `theme::radius()` gives every element that ratio, and the crop selection and capture overlay use the same four rounded corner marks as the logo.
 

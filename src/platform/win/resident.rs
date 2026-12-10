@@ -35,7 +35,7 @@ use windows_sys::Win32::System::Registry::{
 use windows_sys::Win32::System::Threading::{CreateMutexW, GetCurrentProcessId};
 use windows_sys::Win32::UI::Accessibility::{SetWinEventHook, HWINEVENTHOOK};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
-    RegisterHotKey, UnregisterHotKey, MOD_ALT, MOD_CONTROL, MOD_NOREPEAT, MOD_SHIFT, MOD_WIN,
+    RegisterHotKey, UnregisterHotKey, MOD_ALT, MOD_CONTROL, MOD_NOREPEAT, MOD_SHIFT, MOD_WIN, VK_DOWN,
 };
 use windows_sys::Win32::UI::Shell::{
     Shell_NotifyIconW, NIF_ICON, NIF_INFO, NIF_MESSAGE, NIF_TIP, NIIF_NONE, NIIF_WARNING, NIM_ADD, NIM_DELETE,
@@ -46,13 +46,13 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     AllowSetForegroundWindow, AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu,
     DispatchMessageW, EnumWindows, FindWindowW, GetForegroundWindow, GetMenuItemCount, GetMessageW, GetSystemMetrics,
     GetWindowThreadProcessId, IsWindowVisible, LoadImageW, PeekMessageW, PostMessageW, PostQuitMessage,
-    RegisterClassExW, RegisterWindowMessageW, SetForegroundWindow, SetMenuInfo, SetMenuItemInfoW, SetWindowPos,
-    ShowWindow, SystemParametersInfoW, TrackPopupMenu, TranslateMessage, ASFW_ANY, EVENT_SYSTEM_FOREGROUND, IMAGE_ICON,
-    LR_DEFAULTCOLOR, MENUINFO, MENUITEMINFOW, MF_CHECKED, MF_GRAYED, MF_POPUP, MF_SEPARATOR, MF_STRING, MIIM_BITMAP,
-    MIM_STYLE, MNS_CHECKORBMP, MSG, PM_REMOVE, SM_CXSMICON, SM_CYSMICON, SPI_GETSELECTIONFADE, SPI_SETSELECTIONFADE,
-    SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER, SW_HIDE, TPM_NONOTIFY, TPM_RETURNCMD, TPM_RIGHTBUTTON,
-    WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS, WM_APP, WM_CONTEXTMENU, WM_DESTROY, WM_HOTKEY, WM_LBUTTONUP,
-    WM_NULL, WM_RBUTTONUP, WM_TIMER, WM_USER, WNDCLASSEXW,
+    RegisterClassExW, RegisterWindowMessageW, SetForegroundWindow, SetMenuDefaultItem, SetMenuInfo, SetMenuItemInfoW,
+    SetWindowPos, ShowWindow, SystemParametersInfoW, TrackPopupMenu, TranslateMessage, ASFW_ANY,
+    EVENT_SYSTEM_FOREGROUND, IMAGE_ICON, LR_DEFAULTCOLOR, MENUINFO, MENUITEMINFOW, MF_CHECKED, MF_GRAYED, MF_POPUP,
+    MF_SEPARATOR, MF_STRING, MIIM_BITMAP, MIM_STYLE, MNS_CHECKORBMP, MSG, PM_REMOVE, SM_CXSMICON, SM_CYSMICON,
+    SPI_GETSELECTIONFADE, SPI_SETSELECTIONFADE, SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER, SW_HIDE, TPM_NONOTIFY,
+    TPM_RETURNCMD, TPM_RIGHTBUTTON, WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS, WM_APP, WM_CONTEXTMENU, WM_DESTROY,
+    WM_HOTKEY, WM_KEYDOWN, WM_LBUTTONUP, WM_NULL, WM_RBUTTONUP, WM_TIMER, WM_USER, WNDCLASSEXW,
 };
 
 const TRAY_MSG: u32 = WM_APP + 1;
@@ -114,6 +114,8 @@ enum Action {
     PinCapture,
     /// Captures the area of the last screenshot again, without the overlay.
     Repeat,
+    /// Copies the screenshot of the current notification (not a menu item).
+    CopyCapture,
 }
 
 /// Menu ids of the History submenu: `HISTORY_BASE + index`.
@@ -167,6 +169,8 @@ thread_local! {
     /// center), with its number. Presses of any other toast are stale and ignored.
     static CAPTURE_TOAST: RefCell<Option<(u32, ToastNotification)>> = const { RefCell::new(None) };
     static TOAST_COUNTER: Cell<u32> = const { Cell::new(0) };
+    /// The thumbnail file the capture toast shows (deleted with the toast).
+    static TOAST_THUMB: RefCell<Option<PathBuf>> = const { RefCell::new(None) };
     /// The history entry chosen in the menu, for `Action::HistoryItem`.
     static HISTORY_PICK: Cell<Option<u64>> = const { Cell::new(None) };
     /// The working folder of the recording that runs.
@@ -459,9 +463,20 @@ fn hide_balloon(hwnd: HWND) {
 /// the screenshot in the editor, Save saves it to the output folder (left out when it was
 /// saved already), Save as asks where. Clicking the toast itself opens the editor. False if
 /// Windows refused it.
-fn show_capture_toast(hwnd: HWND, title: &str, text: &str, saved: bool, pinned: bool) -> bool {
+fn show_capture_toast(
+    hwnd: HWND,
+    title: &str,
+    text: &str,
+    copied: bool,
+    saved: bool,
+    pinned: bool,
+    thumb: Option<PathBuf>,
+) -> bool {
     let edit = Action::EditCapture as u32;
     let mut buttons = vec![Button::new(t("Edit"), edit)];
+    if !copied {
+        buttons.push(Button::new(t("Copy"), Action::CopyCapture as u32));
+    }
     if !saved {
         buttons.push(Button::new(t("Save"), Action::SaveCapture as u32));
     }
@@ -474,12 +489,48 @@ fn show_capture_toast(hwnd: HWND, title: &str, text: &str, saved: bool, pinned: 
             tip: Some(t("Pin to the screen")),
         });
     }
-    show_toast(hwnd, title, text, edit, &buttons)
+    // A toast shows at most five buttons.
+    buttons.truncate(5);
+    let shown = show_toast_with_image(hwnd, title, text, edit, &buttons, thumb.as_deref());
+    if shown {
+        TOAST_THUMB.with(|c| *c.borrow_mut() = thumb);
+    } else if let Some(p) = thumb {
+        std::fs::remove_file(p).ok();
+    }
+    shown
+}
+
+/// A small PNG of the screenshot for its notification, so a run of captures can be told apart:
+/// at most 364 x 180 (the size Windows shows an inline toast image at), written next to the
+/// other temporary files. `None` if it could not be written: the toast goes without.
+fn toast_thumbnail(img: &RgbaImage) -> Option<PathBuf> {
+    let (w, h) = crate::toast_xml::thumb_size(img.width(), img.height());
+    let small = image::imageops::thumbnail(img, w, h);
+    let path = imageio::temp_raw_path().with_extension("png");
+    small.save(&path).ok()?;
+    Some(path)
+}
+
+fn discard_toast_thumb() {
+    if let Some(p) = TOAST_THUMB.with(|c| c.borrow_mut().take()) {
+        std::fs::remove_file(p).ok();
+    }
 }
 
 /// A notification about the capture in `BALLOON_IMAGE`: clicking it does `click`. False if
 /// Windows refused it.
 fn show_toast(hwnd: HWND, title: &str, text: &str, click: u32, buttons: &[Button]) -> bool {
+    show_toast_with_image(hwnd, title, text, click, buttons, None)
+}
+
+fn show_toast_with_image(
+    hwnd: HWND,
+    title: &str,
+    text: &str,
+    click: u32,
+    buttons: &[Button],
+    image: Option<&std::path::Path>,
+) -> bool {
     BALLOON_CLICK.with(|c| c.set(None));
     discard_balloon_image();
     hide_capture_toast();
@@ -488,7 +539,7 @@ fn show_toast(hwnd: HWND, title: &str, text: &str, click: u32, buttons: &[Button
         c.set(c.get().wrapping_add(1));
         c.get()
     });
-    match toast::show(hwnd, TOAST_MSG, token, title, text, edit, buttons) {
+    match toast::show(hwnd, TOAST_MSG, token, title, text, edit, buttons, image) {
         Ok(t) => {
             CAPTURE_TOAST.with(|c| *c.borrow_mut() = Some((token, t)));
             true
@@ -501,6 +552,7 @@ fn hide_capture_toast() {
     if let Some((_, t)) = CAPTURE_TOAST.with(|c| c.borrow_mut().take()) {
         toast::hide(&t);
     }
+    discard_toast_thumb();
 }
 
 fn discard_balloon_image() {
@@ -853,6 +905,11 @@ impl PopupMenu {
         AppendMenuW(self.menu, MF_STRING | if checked { MF_CHECKED } else { 0 }, id, w.as_ptr());
     }
 
+    /// Shows the item in bold, as the default choice.
+    pub(super) unsafe fn set_default(&mut self, id: usize) {
+        SetMenuDefaultItem(self.menu, id as u32, 0);
+    }
+
     pub(super) unsafe fn title(&mut self, text: &str) {
         let w = wide(text);
         AppendMenuW(self.menu, MF_STRING | MF_GRAYED, 0, w.as_ptr());
@@ -944,14 +1001,14 @@ unsafe fn show_menu(hwnd: HWND, full: bool) -> Option<Action> {
         m.add(Action::StopRecording as usize, Icon::Stop, &menu_label(t("Sto&p recording"), c.hotkeys.record));
         m.separator();
     }
-    m.add(Action::Region as usize, Icon::Region, &menu_label(t("&Region or window"), c.hotkeys.region));
-    m.add(Action::Fullscreen as usize, Icon::Fullscreen, &menu_label(t("&Full screen"), c.hotkeys.fullscreen));
+    m.add(Action::Region as usize, Icon::Region, &menu_label(t("&Region / window"), c.hotkeys.region));
+    m.add(Action::Fullscreen as usize, Icon::Fullscreen, &menu_label(t("This scr&een"), c.hotkeys.fullscreen));
     m.add(Action::AllScreens as usize, Icon::AllScreens, t("&All screens"));
     m.add(Action::ActiveWindow as usize, Icon::Window, &menu_label(t("Active &window"), c.hotkeys.active_window));
-    m.add(Action::Scrolling as usize, Icon::Scrolling, &menu_label(t("&Scrolling page"), c.hotkeys.scrolling));
-    m.add(Action::Text as usize, Icon::Text, &menu_label(t("Copy &text from the screen"), c.hotkeys.text));
+    m.add(Action::Scrolling as usize, Icon::Scrolling, &menu_label(t("&Scrolling"), c.hotkeys.scrolling));
+    m.add(Action::Text as usize, Icon::Text, &menu_label(t("&Text"), c.hotkeys.text));
     if !recording {
-        m.add(Action::Record as usize, Icon::Record, &menu_label(t("Recor&d the screen"), c.hotkeys.record));
+        m.add(Action::Record as usize, Icon::Record, &menu_label(t("Recor&d"), c.hotkeys.record));
     }
     if crate::config::LastCapture::load().is_some() {
         m.add(Action::Repeat as usize, Icon::Repeat, &menu_label(t("Repeat &last capture"), c.hotkeys.repeat));
@@ -1024,24 +1081,51 @@ enum AfterCapture {
     Edit = 1,
     Copy,
     Save,
+    SaveAs,
     Pin,
 }
 
-/// Small menu at the mouse pointer to choose what happens with a new screenshot.
-/// `None`: dismissed (Esc or a click elsewhere), the screenshot is discarded.
-unsafe fn ask_after_capture(hwnd: HWND, img: &RgbaImage) -> Option<AfterCapture> {
+/// Small menu at the mouse pointer to choose what happens with a new screenshot. The usual
+/// choice (from Settings > After capture) is on top, in bold and highlighted, so Enter takes
+/// it. `None`: dismissed (Esc or a click elsewhere), the screenshot is discarded.
+unsafe fn ask_after_capture(hwnd: HWND, img: &RgbaImage, c: &Config) -> Option<AfterCapture> {
+    let usual = if c.after_capture_pin && !c.after_capture_open_editor {
+        AfterCapture::Pin
+    } else if !c.after_capture_open_editor && c.after_capture_copy {
+        AfterCapture::Copy
+    } else if !c.after_capture_open_editor && c.after_capture_save {
+        AfterCapture::Save
+    } else {
+        AfterCapture::Edit
+    };
+    let mut items = vec![
+        (AfterCapture::Edit, Icon::Edit, t("Open in &editor")),
+        (AfterCapture::Copy, Icon::Clipboard, t("&Copy to clipboard")),
+        (AfterCapture::Save, Icon::Save, t("&Save to screenshots folder")),
+        (AfterCapture::SaveAs, Icon::Save, t("Save &as...")),
+        (AfterCapture::Pin, Icon::Pin, t("&Pin")),
+    ];
+    if let Some(i) = items.iter().position(|it| it.0 == usual) {
+        let it = items.remove(i);
+        items.insert(0, it);
+    }
     let mut m = PopupMenu::new();
     m.title(&tf("Screenshot {0} \u{d7} {1}", &[&img.width(), &img.height()]));
     m.separator();
-    m.add(AfterCapture::Edit as usize, Icon::Edit, t("Open in &editor"));
-    m.add(AfterCapture::Copy as usize, Icon::Clipboard, t("&Copy to clipboard"));
-    m.add(AfterCapture::Save as usize, Icon::Save, t("&Save to screenshots folder"));
-    m.add(AfterCapture::Pin as usize, Icon::Pin, t("&Pin"));
+    for (id, icon, label) in &items {
+        m.add(*id as usize, *icon, label);
+    }
+    m.set_default(usual as usize);
+    // Highlight the usual choice, so Enter takes it: the menu's own keyboard handling moves
+    // from the title to the first choice (posted before the menu runs, read by its loop).
+    PostMessageW(hwnd, WM_KEYDOWN, VK_DOWN as usize, 0);
+    PostMessageW(hwnd, WM_KEYDOWN, VK_DOWN as usize, 0);
     match m.track(hwnd) {
         1 => Some(AfterCapture::Edit),
         2 => Some(AfterCapture::Copy),
         3 => Some(AfterCapture::Save),
-        4 => Some(AfterCapture::Pin),
+        4 => Some(AfterCapture::SaveAs),
+        5 => Some(AfterCapture::Pin),
         _ => None,
     }
 }
@@ -1220,7 +1304,20 @@ fn capture(hwnd: HWND, action: Action, menu_was_open: bool) {
 /// left, physical pixels), for a pin.
 fn deliver(hwnd: HWND, img: RgbaImage, pointer: Option<Pointer>, at: Option<(i32, i32)>, meta: Meta, c: &Config) {
     if c.after_capture_ask {
-        let Some(choice) = (unsafe { ask_after_capture(hwnd, &img) }) else { return };
+        let Some(choice) = (unsafe { ask_after_capture(hwnd, &img, c) }) else { return };
+        if choice == AfterCapture::SaveAs {
+            // The file dialog runs in a process of its own, so the tray keeps answering
+            // hotkeys; it deletes the file when it is done.
+            let path = imageio::temp_raw_path();
+            match imageio::write_capture(&path, &img, pointer.as_ref()) {
+                Ok(()) => spawn_with(&["--save-raw-as", &path.display().to_string()], &meta),
+                Err(e) => {
+                    std::fs::remove_file(&path).ok();
+                    balloon(hwnd, t("Screenshot not saved"), &e.to_string(), true);
+                }
+            }
+            return;
+        }
         let chosen = Config {
             after_capture_ask: false,
             after_capture_open_editor: choice == AfterCapture::Edit,
@@ -1250,6 +1347,20 @@ fn deliver(hwnd: HWND, img: RgbaImage, pointer: Option<Pointer>, at: Option<(i32
     let mut warning = false;
     let mut copied = false;
     let mut saved = false;
+    // The editor first: copying a big screenshot takes a moment, and the editor should not
+    // wait for it (it reads the raw file, not the clipboard).
+    let path = imageio::temp_raw_path();
+    let open = c.after_capture_open_editor || (!c.after_capture_copy && !c.after_capture_save && !c.after_capture_pin);
+    if open {
+        match imageio::write_capture(&path, &img, pointer.as_ref()) {
+            Ok(()) => spawn_with(&["--edit-raw", &path.display().to_string()], &meta),
+            Err(e) => {
+                std::fs::remove_file(&path).ok();
+                lines.push(tf("Could not open the editor: {0}", &[&e]));
+                warning = true;
+            }
+        }
+    }
     if c.after_capture_copy {
         match imageio::copy_to_clipboard(out) {
             Ok(()) => copied = true,
@@ -1282,24 +1393,26 @@ fn deliver(hwnd: HWND, img: RgbaImage, pointer: Option<Pointer>, at: Option<(i32
             }
         }
     }
-    let path = imageio::temp_raw_path();
-    let raw = imageio::write_capture(&path, &img, pointer.as_ref());
-    let open = c.after_capture_open_editor || (!c.after_capture_copy && !c.after_capture_save && !pinned);
-    if pinned && !open && !copied && !saved && !warning {
-        // The pin on the screen says enough.
-        std::fs::remove_file(&path).ok();
-        return;
-    }
     if open {
-        match raw {
-            Ok(()) => spawn_with(&["--edit-raw", &path.display().to_string()], &meta),
-            Err(e) => {
-                std::fs::remove_file(&path).ok();
-                balloon(hwnd, t("Screenshot taken"), &tf("Could not open the editor: {0}", &[&e]), true);
-            }
+        // The editor says the rest; only a failure needs a word.
+        if warning {
+            balloon(hwnd, t("Screenshot taken"), &lines.join("\n"), true);
         }
         return;
     }
+    if c.after_capture_pin && !pinned && !copied && !saved {
+        // The pin failed and nothing else happened: the editor, so the capture is not lost.
+        if imageio::write_capture(&path, &img, pointer.as_ref()).is_ok() {
+            spawn_with(&["--edit-raw", &path.display().to_string()], &meta);
+        }
+        balloon(hwnd, t("Screenshot taken"), &lines.join("\n"), true);
+        return;
+    }
+    if pinned && !copied && !saved && !warning {
+        // The pin on the screen says enough.
+        return;
+    }
+    let raw = imageio::write_capture(&path, &img, pointer.as_ref());
     let title = match (copied, saved) {
         (true, true) => t("Screenshot copied and saved"),
         (true, false) => t("Screenshot copied to clipboard"),
@@ -1311,7 +1424,8 @@ fn deliver(hwnd: HWND, img: RgbaImage, pointer: Option<Pointer>, at: Option<(i32
         balloon(hwnd, title, &lines.join("\n"), warning);
         return;
     }
-    if show_capture_toast(hwnd, title, &lines.join("\n"), saved, pinned) {
+    let thumb = toast_thumbnail(out);
+    if show_capture_toast(hwnd, title, &lines.join("\n"), copied, saved, pinned, thumb) {
         BALLOON_IMAGE.with(|c| *c.borrow_mut() = Some(path));
         BALLOON_ORIGIN.with(|c| c.set(at));
         BALLOON_META.with(|c| *c.borrow_mut() = meta);
@@ -1418,7 +1532,8 @@ fn from_history(hwnd: HWND, id: u64) {
         std::fs::remove_file(&path).ok();
         return balloon(hwnd, title, &body, copied.is_err());
     }
-    if show_capture_toast(hwnd, title, &body, false, false) {
+    let thumb = imageio::read_capture_flat(&path).ok().and_then(|img| toast_thumbnail(&img));
+    if show_capture_toast(hwnd, title, &body, copied.is_ok(), false, false, thumb) {
         BALLOON_IMAGE.with(|c| *c.borrow_mut() = Some(path));
         return;
     }
@@ -1450,6 +1565,17 @@ fn save_capture(hwnd: HWND) {
             spawn_self(&["--edit-raw", &path.display().to_string()]);
             balloon(hwnd, t("Screenshot not saved"), &tf("{0}\nIt is open in the editor instead.", &[&e]), true);
         }
+    }
+}
+
+/// The notification's Copy button: puts its screenshot on the clipboard. The notification
+/// stays, so Edit and Save still work.
+fn copy_capture(hwnd: HWND) {
+    let Some(path) = BALLOON_IMAGE.with(|c| c.borrow().clone()) else { return };
+    let result =
+        imageio::read_capture_flat(&path).map_err(|e| e.to_string()).and_then(|img| imageio::copy_to_clipboard(&img));
+    if let Err(e) = result {
+        balloon(hwnd, t("Screenshot not copied"), &tf("Copy failed: {0}", &[&e]), true);
     }
 }
 
@@ -1699,6 +1825,7 @@ fn run_action(hwnd: HWND, action: Action, from_menu: bool) {
             hide_capture_toast();
         }
         Action::SaveCapture => save_capture(hwnd),
+        Action::CopyCapture => copy_capture(hwnd),
         Action::PinCapture => {
             // Right here, in this process: a pin has to appear at once.
             let at = BALLOON_ORIGIN.with(|c| c.take());
@@ -1771,6 +1898,9 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                 if let Some(a) = BALLOON_CLICK.with(|c| c.take()) {
                     run_action(hwnd, a, false);
                 }
+            } else if event == WM_LBUTTONUP && cfg().tray_click_captures {
+                // A left click captures a region at once; the menu is on the right button.
+                run_action(hwnd, Action::Region, false);
             } else if event == WM_RBUTTONUP || event == WM_LBUTTONUP || event == WM_CONTEXTMENU {
                 if let Some(a) = show_menu(hwnd, true) {
                     run_action(hwnd, a, true);
@@ -1800,6 +1930,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                     a if a == Action::SaveCapture as usize => run_action(hwnd, Action::SaveCapture, false),
                     a if a == Action::SaveCaptureAs as usize => run_action(hwnd, Action::SaveCaptureAs, false),
                     a if a == Action::PinCapture as usize => run_action(hwnd, Action::PinCapture, false),
+                    a if a == Action::CopyCapture as usize => run_action(hwnd, Action::CopyCapture, false),
                     a if a == Action::EditCaptureText as usize => run_action(hwnd, Action::EditCaptureText, false),
                     a if a == Action::EditRecording as usize => run_action(hwnd, Action::EditRecording, false),
                     a if a == Action::RecordingGif as usize => run_action(hwnd, Action::RecordingGif, false),

@@ -1,6 +1,7 @@
 //! Windows implementation (raw Win32).
 
 mod capture;
+mod drag;
 mod hdr;
 mod http;
 mod kbhook;
@@ -31,6 +32,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     SetWindowPos, ShowWindow, HWND_TOP, MB_ICONWARNING, MB_OK, SWP_NOSIZE, SWP_NOZORDER, SW_MAXIMIZE, SW_SHOWNORMAL,
 };
 
+pub use drag::{drag_file, drag_out_file};
 pub use http::http_get;
 pub use ocr::{ocr_engine, open_language_settings};
 pub use rec::{copy_files, export_gif, export_recording, open_video, record_test, run_recorder};

@@ -61,6 +61,15 @@ pub fn print_screen_opens_snipping() -> bool {
 
 pub fn open_keyboard_settings() {}
 
+/// Dragging a screenshot into another app: Windows only.
+pub fn drag_file(_img: &image::RgbaImage, _name: &str) -> Option<std::path::PathBuf> {
+    None
+}
+
+pub fn drag_out_file(_file: &std::path::Path) -> bool {
+    false
+}
+
 pub fn request_capture(_kind: super::CaptureKind) -> bool {
     false
 }
