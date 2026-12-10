@@ -2,7 +2,7 @@
 
 All notable changes to Blink, per version. Every version is on [GitHub](https://github.com/blink-screenshot/blink/releases) with its installer; the release notes are taken from this file.
 
-## [1.8.0] - 2026-12-09
+## [1.8.0] - 2026-12-10
 
 ### New features
 
