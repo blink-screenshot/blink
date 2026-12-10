@@ -170,24 +170,18 @@ fn info(ui: &mut egui::Ui, id: &str, text: &str) {
     let p = ui.painter();
     let c = rect.center();
     p.circle_stroke(c, 7.5, egui::Stroke::new(1.2_f32, if hovered { pal().text } else { pal().muted }));
-    // Centre the letter itself in the circle, not its line: the line has room for descenders
-    // below, so the "i" sat low (#36).
+    // The "i" is drawn, not set in a font: a letter's place in its line depends on the font,
+    // its hinting and the scaling, and sat low or off-centre at some sizes (#36).
     let color = if hovered { pal().text } else { pal().muted };
-    let galley =
-        p.layout_no_wrap("i".into(), egui::FontId::new(11.0, egui::FontFamily::Name("ui_semibold".into())), color);
-    let ink = galley
-        .rows
-        .iter()
-        .flat_map(|r| {
-            r.glyphs
-                .iter()
-                .map(move |g| egui::Rect::from_min_size(r.pos + g.pos.to_vec2() + g.uv_rect.offset, g.uv_rect.size))
-        })
-        .reduce(|a, b| a.union(b))
-        .unwrap_or(egui::Rect::from_min_size(egui::Pos2::ZERO, galley.size()));
     let ppp = ui.ctx().pixels_per_point();
-    let at = c - ink.center().to_vec2();
-    p.galley(egui::pos2((at.x * ppp).round() / ppp, (at.y * ppp).round() / ppp), galley, color);
+    let snap = |v: f32| (v * ppp).round() / ppp;
+    let x = snap(c.x);
+    p.circle_filled(egui::pos2(x, c.y - 3.3), 1.1, color);
+    let w = 1.5;
+    let (top, bottom) = (c.y - 1.0, c.y + 3.6);
+    p.line_segment([egui::pos2(x, top), egui::pos2(x, bottom)], egui::Stroke::new(w, color));
+    p.circle_filled(egui::pos2(x, top), w / 2.0, color);
+    p.circle_filled(egui::pos2(x, bottom), w / 2.0, color);
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, t("More information")));
     let popup = ui.make_persistent_id(("info", id));
     let resp = resp.on_hover_text(t("What does this do?"));
@@ -225,6 +219,33 @@ fn external_link(ui: &mut egui::Ui, url: &str) -> egui::Response {
     p.line_segment([tip, egui::pos2(tip.x, tip.y + 4.5)], stroke);
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, t("Open website")));
     resp.on_hover_text(url).on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
+/// A page in the side menu: its icon and name, drawn here rather than as an egui button so
+/// both sit exactly on the middle line. A line of text has room for descenders below, so
+/// centring its box puts the letters a little low next to the icon.
+fn nav_item(ui: &mut egui::Ui, icon: &egui::TextureHandle, name: &str, on: bool) -> egui::Response {
+    let (rect, resp) = ui.allocate_exact_size(vec2(150.0, 30.0), egui::Sense::click());
+    let fg = if on { theme::INK } else { pal().text };
+    let p = ui.painter();
+    let radius = ui.visuals().widgets.inactive.corner_radius;
+    if on {
+        p.rect_filled(rect, radius, theme::ACCENT);
+    } else if resp.hovered() {
+        p.rect_filled(rect, radius, ui.visuals().widgets.hovered.weak_bg_fill);
+    }
+    let ppp = ui.ctx().pixels_per_point();
+    let snap = |v: f32| (v * ppp).round() / ppp;
+    let cy = rect.center().y;
+    let icon_rect = egui::Rect::from_min_size(egui::pos2(snap(rect.left() + 10.0), snap(cy - 8.0)), vec2(16.0, 16.0));
+    p.image(icon.id(), icon_rect, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), Color32::WHITE);
+    let font = egui::TextStyle::Button.resolve(ui.style());
+    let galley = p.layout_no_wrap(name.to_string(), font.clone(), fg);
+    // Lifted by about a tenth of the font size: the room for descenders below the letters.
+    let y = snap(cy - galley.size().y / 2.0 - font.size * 0.09);
+    p.galley(egui::pos2(icon_rect.right() + 10.0, y), galley, fg);
+    resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, name));
+    resp.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
 /// A checkbox with an optional explanation.
@@ -399,19 +420,10 @@ impl eframe::App for SettingsApp {
                 crate::editor::brand_header(ui, &self.logo, "Blink", &format!("v{}", crate::update::CURRENT));
                 ui.add_space(12.0);
                 ui.spacing_mut().item_spacing.y = 4.0;
-                // Icons differ in how wide they look: a clear gap keeps the text off them.
-                ui.spacing_mut().icon_spacing = 10.0;
                 for page in Page::ALL {
                     let on = self.page == page;
-                    let fg = if on { theme::INK } else { pal().text };
                     let icon = self.nav_icon(ctx, page, on);
-                    let b = egui::Button::image_and_text(
-                        egui::Image::new(&icon).fit_to_exact_size(vec2(16.0, 16.0)),
-                        RichText::new(page.name()).color(fg),
-                    )
-                    .fill(if on { theme::ACCENT } else { Color32::TRANSPARENT })
-                    .min_size(vec2(150.0, 30.0));
-                    if ui.add(b).clicked() {
+                    if nav_item(ui, &icon, page.name(), on).clicked() {
                         self.page = page;
                     }
                 }

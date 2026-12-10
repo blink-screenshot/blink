@@ -31,13 +31,13 @@ All notable changes to Blink, per version. Every version is on [GitHub](https://
 - **Sharper text in the editor, settings and other windows.** Text is drawn with font hinting now, which makes it crisper, most of all at 125% and 150% scaling. Letters and words are also spaced more evenly. It is still not Windows' own ClearType, which these windows cannot use, but it comes closer. Reported by @silverwings15 in #36.
 - **Even spacing in explanations.** The text that opens when you click an **i** in Settings no longer stretches the spaces between words to fill each line. Reported by @silverwings15 in #36.
 - **Square checkboxes, and a pipette to pick a color.** Checkboxes are small squares with rounded corners now instead of circles. *Pick from screenshot* in the custom color picker shows the same pipette as the eyedropper button next to the colors, instead of a drop.
-- **Softer arrows and more room.** The arrows of drop-down lists and of the version list in *What's new* have rounded corners like the other icons, and checkboxes, radio buttons and the Settings menu leave a little more space between icon and text.
+- **Softer arrows and more room.** The arrows of drop-down lists and of the version list in *What's new* have rounded corners like the other icons, and checkboxes, radio buttons and the Settings menu leave a little more space between icon and text. The icons and names in the Settings menu line up, and the **i** buttons and the *Text* and *Step* tool icons sit exactly in the middle.
 - **Tidier release notes.** *What's new* shows the lead of each item in bold and no longer shows stray `*` marks.
 
 ### Bug fixes
 
 - **A clear message when the editor cannot start.** On computers without OpenGL 2.0 (often virtual machines and remote desktops) Blink now says so, and puts the screenshot on the clipboard so it is not lost.
-- **The "i" sits in the middle of its circle.** The letter on the info buttons in Settings was a little too low. Reported by @silverwings15 in #36.
+- **The "i" sits in the middle of its circle.** The letter on the info buttons in Settings was a little too low or off to the side. Reported by @silverwings15 in #36.
 
 ## [1.7.1] - 2026-12-04
 

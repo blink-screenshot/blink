@@ -588,13 +588,9 @@ fn draw_tool_icon(p: &Painter, r: Rect, tool: Tool, c: Color32) {
             round_line(p, pts, 1.8, c);
         }
         Tool::Text => {
-            p.text(
-                r.center() + vec2(0.0, 1.0),
-                Align2::CENTER_CENTER,
-                "T",
-                FontId::new(r.height() * 1.15, FontFamily::Name("annot_bold".into())),
-                c,
-            );
+            // Drawn, like the "1" of the step tool, so it sits in the middle like the others.
+            round_line(p, vec![at(0.2, 0.16), at(0.8, 0.16)], 2.0, c);
+            round_line(p, vec![at(0.5, 0.16), at(0.5, 0.86)], 2.0, c);
         }
         Tool::Callout => {
             let pts = crate::annot::callout_outline(
@@ -638,13 +634,9 @@ fn draw_tool_icon(p: &Painter, r: Rect, tool: Tool, c: Color32) {
         }
         Tool::Step => {
             p.circle_stroke(r.center(), r.width() * 0.48, s);
-            p.text(
-                r.center() + vec2(0.0, 0.5),
-                Align2::CENTER_CENTER,
-                "1",
-                FontId::new(r.height() * 0.75, FontFamily::Name("annot_bold".into())),
-                c,
-            );
+            // A drawn "1", centred on its own shape: a letter from a font sits where the
+            // font puts it, which was off-centre in the circle.
+            round_line(p, vec![at(0.42, 0.37), at(0.555, 0.27), at(0.555, 0.73)], 1.7, c);
         }
         Tool::Emoji => {
             // A smiley, in the icon color (the real stamps are in color).

@@ -682,7 +682,7 @@ pub const DE: &[(&str, &str)] = &[
     ("adjust", "anpassen"),
     ("last area", "letzter Bereich"),
     ("{0} copied", "{0} kopiert"),
-    ("C copies", "C kopiert"),
+    ("Press C to copy HEX", "Drücke C, um HEX zu kopieren"),
     ("Dragging did not work: {0}", "Ziehen hat nicht geklappt: {0}"),
     ("the image could not be written", "das Bild konnte nicht geschrieben werden"),
 ];

@@ -681,7 +681,7 @@ pub const PT: &[(&str, &str)] = &[
     ("adjust", "ajustar"),
     ("last area", "última área"),
     ("{0} copied", "{0} copiado"),
-    ("C copies", "C copia"),
+    ("Press C to copy HEX", "Pressione C para copiar o HEX"),
     ("Dragging did not work: {0}", "Não foi possível arrastar: {0}"),
     ("the image could not be written", "não foi possível gravar a imagem"),
 ];
