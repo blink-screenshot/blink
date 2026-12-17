@@ -2,7 +2,11 @@
 
 All notable changes to Blink, per version. Every version is on [GitHub](https://github.com/blink-screenshot/blink/releases) with its installer; the release notes are taken from this file.
 
-## [1.8.1] - 2026-12-16
+## [1.8.1] - 2026-12-17
+
+### Improvements
+
+- **Snap a pinned screenshot to the side of the screen.** Drag a pin against the left or right edge, into a corner or to the top, or press `Win` + an arrow key, and it snaps into place like any other window. The screenshot is shown whole inside it. Dragging an edge still keeps the screenshot's shape; hold `Shift` while you drag to give the pin any size you like.
 
 ### Bug fixes
 

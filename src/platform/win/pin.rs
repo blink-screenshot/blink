@@ -7,8 +7,13 @@
 //! (`crate::pin_bar`, drawn with tiny-skia) and the screenshot below it, drawn with GDI.
 //!
 //! - Drag the bar or the screenshot to move it; drag an edge or a corner to resize it (the
-//!   screenshot keeps its shape); `Ctrl` + scroll zooms, a double-click or the zoom in the bar
-//!   goes back to 100%.
+//!   screenshot keeps its shape, unless `Shift` is held); `Ctrl` + scroll zooms, a double-click
+//!   or the zoom in the bar goes back to 100%.
+//! - Snap works like on any window: drag it against a side or into a corner of the screen, or
+//!   press `Win` + an arrow key. The window then takes the size Windows gives it and the
+//!   screenshot is fitted inside, as when it is maximized. Windows only offers snapping to a
+//!   window with a caption and a maximize box, so the window has those styles; the frame they
+//!   would draw is taken away again in `WM_NCCALCSIZE`.
 //! - On top, Copy, Save as, Edit and the opacity are in the bar and in the right-click menu;
 //!   `Esc` closes, `Ctrl` + `C` / `S` / `E` / `T` / `0` do the same as the bar.
 //! - The screenshot is held once, as BGRA rows the screen can draw directly, and freed when
@@ -43,6 +48,7 @@ use windows_sys::Win32::Graphics::Gdi::{
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     GetKeyState, ReleaseCapture, SetCapture, TrackMouseEvent, TME_LEAVE, TRACKMOUSEEVENT, VK_CONTROL, VK_ESCAPE,
+    VK_SHIFT,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, GetClientRect, GetSystemMetrics, GetWindowLongPtrW, IsZoomed,
@@ -53,8 +59,9 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     SWP_NOSIZE, SWP_NOZORDER, SW_MAXIMIZE, SW_MINIMIZE, SW_RESTORE, SW_SHOW, WA_INACTIVE, WMSZ_BOTTOM, WMSZ_TOP,
     WMSZ_TOPLEFT, WMSZ_TOPRIGHT, WM_ACTIVATE, WM_CLOSE, WM_CONTEXTMENU, WM_DPICHANGED, WM_ENTERSIZEMOVE, WM_ERASEBKGND,
     WM_EXITSIZEMOVE, WM_GETMINMAXINFO, WM_KEYDOWN, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE,
-    WM_MOUSEWHEEL, WM_NCCALCSIZE, WM_NCCREATE, WM_NCDESTROY, WM_NCHITTEST, WM_NCLBUTTONDBLCLK, WM_NCLBUTTONDOWN,
-    WM_PAINT, WM_SIZE, WM_SIZING, WM_TIMER, WNDCLASSEXW, WS_EX_TOPMOST, WS_MINIMIZEBOX, WS_POPUP, WS_THICKFRAME,
+    WM_MOUSEWHEEL, WM_NCACTIVATE, WM_NCCALCSIZE, WM_NCCREATE, WM_NCDESTROY, WM_NCHITTEST, WM_NCLBUTTONDBLCLK,
+    WM_NCLBUTTONDOWN, WM_PAINT, WM_SIZE, WM_SIZING, WM_TIMER, WNDCLASSEXW, WS_CAPTION, WS_EX_TOPMOST, WS_MAXIMIZEBOX,
+    WS_MINIMIZEBOX, WS_POPUP, WS_SYSMENU, WS_THICKFRAME,
 };
 
 const CLASS: &str = "BlinkPinWindow";
@@ -294,7 +301,9 @@ pub fn open(img: &RgbaImage, at: Option<(i32, i32)>, meta: &crate::naming::Meta)
             ex,
             class.as_ptr(),
             title.as_ptr(),
-            WS_POPUP | WS_THICKFRAME | WS_MINIMIZEBOX,
+            // Caption, system menu and maximize box: without them Windows does not snap the
+            // window to a side or a corner. They draw nothing, see `WM_NCCALCSIZE`.
+            WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_THICKFRAME | WS_MINIMIZEBOX | WS_MAXIMIZEBOX,
             x,
             y,
             win_w,
@@ -341,8 +350,12 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
     }
     let Some(pin) = pin_of(hwnd) else { return DefWindowProcW(hwnd, msg, wp, lp) };
     match msg {
-        // No frame: the client area is the whole window (WS_THICKFRAME only for resizing).
-        WM_NCCALCSIZE if wp != 0 => 0,
+        // No frame: the client area is the whole window, with or without `wp` (WS_THICKFRAME
+        // is there for resizing, WS_CAPTION for snapping; neither draws anything).
+        WM_NCCALCSIZE => 0,
+        // Not painting a caption on (de)activation: there is none, and on some systems it
+        // would flash over the bar.
+        WM_NCACTIVATE => DefWindowProcW(hwnd, msg, wp, -1),
         WM_NCHITTEST => hit_test(hwnd, pin, lp),
         WM_GETMINMAXINFO => {
             let mm = &mut *(lp as *mut MINMAXINFO);
@@ -359,8 +372,12 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             }
             0
         }
+        // Dragging an edge keeps the screenshot's shape; with `Shift` the window goes free,
+        // and the screenshot is fitted inside it. Snapping does not come by here.
         WM_SIZING => {
-            keep_shape(pin, wp as u32, &mut *(lp as *mut RECT));
+            if GetKeyState(VK_SHIFT as i32) >= 0 {
+                keep_shape(pin, wp as u32, &mut *(lp as *mut RECT));
+            }
             1
         }
         WM_SIZE => {
