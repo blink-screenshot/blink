@@ -171,17 +171,12 @@ fn info(ui: &mut egui::Ui, id: &str, text: &str) {
     let c = rect.center();
     p.circle_stroke(c, 7.5, egui::Stroke::new(1.2_f32, if hovered { pal().text } else { pal().muted }));
     // The "i" is drawn, not set in a font: a letter's place in its line depends on the font,
-    // its hinting and the scaling, and sat low or off-centre at some sizes (#36).
+    // its hinting and the scaling, and sat low or off-centre at some sizes (#36). Its dot and
+    // stem are whole pixels, equally wide, so neither looks bold or blurry.
     let color = if hovered { pal().text } else { pal().muted };
-    let ppp = ui.ctx().pixels_per_point();
-    let snap = |v: f32| (v * ppp).round() / ppp;
-    let x = snap(c.x);
-    p.circle_filled(egui::pos2(x, c.y - 3.3), 1.1, color);
-    let w = 1.5;
-    let (top, bottom) = (c.y - 1.0, c.y + 3.6);
-    p.line_segment([egui::pos2(x, top), egui::pos2(x, bottom)], egui::Stroke::new(w, color));
-    p.circle_filled(egui::pos2(x, top), w / 2.0, color);
-    p.circle_filled(egui::pos2(x, bottom), w / 2.0, color);
+    let (dot, stem) = info_glyph(c, ui.ctx().pixels_per_point());
+    p.rect_filled(dot, 0.0, color);
+    p.rect_filled(stem, 0.0, color);
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, t("More information")));
     let popup = ui.make_persistent_id(("info", id));
     let resp = resp.on_hover_text(t("What does this do?"));
@@ -190,8 +185,23 @@ fn info(ui: &mut egui::Ui, id: &str, text: &str) {
         .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
         .show(|ui| {
             ui.set_max_width(320.0);
-            ui.add(egui::Label::new(RichText::new(text).color(pal().text)).wrap());
+            // A label takes over the alignment of the layout it is in, and in a grid (Theme on
+            // the General page) that stretched the spaces to fill each line (#36).
+            ui.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| {
+                ui.add(egui::Label::new(RichText::new(text).color(pal().text)).wrap());
+            });
         });
+}
+
+/// The dot and stem of the info "i" around `c`, on whole physical pixels at `ppp` pixels per
+/// point: the same width, a gap between them, and together centred on `c`.
+fn info_glyph(c: egui::Pos2, ppp: f32) -> (egui::Rect, egui::Rect) {
+    let px = |pt: f32| (pt * ppp).round().max(1.0);
+    let (w, gap, stem) = (px(1.4), px(1.2), px(6.0));
+    let left = (c.x * ppp - w / 2.0).round();
+    let top = (c.y * ppp - (w + gap + stem) / 2.0).round();
+    let rect = |x: f32, y: f32, h: f32| egui::Rect::from_min_size(egui::pos2(x / ppp, y / ppp), vec2(w / ppp, h / ppp));
+    (rect(left, top, w), rect(left, top + w + gap, stem))
 }
 
 /// A small square button with the "opens in the browser" icon (a box with an arrow out of
@@ -1221,5 +1231,35 @@ impl SettingsApp {
         platform::set_autostart(self.cfg.start_with_windows)?;
         platform::notify_resident_reload();
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn info_glyph_sits_on_whole_pixels() {
+        for ppp in [1.0, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0] {
+            for c in [egui::pos2(100.0, 50.0), egui::pos2(100.3, 50.7), egui::pos2(17.55, 9.1)] {
+                let (dot, stem) = info_glyph(c, ppp);
+                for v in [
+                    dot.left(),
+                    dot.right(),
+                    dot.top(),
+                    dot.bottom(),
+                    stem.left(),
+                    stem.right(),
+                    stem.top(),
+                    stem.bottom(),
+                ] {
+                    assert!((v * ppp - (v * ppp).round()).abs() < 1e-3, "{v} at {ppp}");
+                }
+                assert!((dot.width() - stem.width()).abs() < 1e-4 && (dot.width() - dot.height()).abs() < 1e-4);
+                assert!(dot.bottom() < stem.top());
+                let mid = (dot.top() + stem.bottom()) / 2.0;
+                assert!((mid - c.y).abs() <= 0.5 / ppp + 1e-3 && (dot.center().x - c.x).abs() <= 0.5 / ppp + 1e-3);
+            }
+        }
     }
 }
