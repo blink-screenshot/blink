@@ -9,6 +9,7 @@ Repository: `blink-screenshot/blink`. Website: `site/`, published to GitHub Page
 - A `Co-Authored-By: Claude <noreply@anthropic.com>` trailer at the end of a commit message is fine. Do not add "Generated with Claude Code" lines or links to the Claude session to commits, pull requests or GitHub comments.
 - Commit as `Blink <blink-screenshot@users.noreply.github.com>`: pass `-c user.name="Blink" -c user.email="blink-screenshot@users.noreply.github.com"` to `git commit`. Never commit with a personal name or email address.
 - Never push to `main`. Work on a branch and open a pull request; the maintainer merges.
+- If a pull request for the next version is already open, commit to its branch instead of starting a new branch and pull request, and update its title and description. Only start a separate branch when the maintainer asks for one.
 - Commit messages and pull requests in English.
 - The repository is public: never commit personal data, internal planning, pricing or strategy documents. Those belong outside the repository.
 
