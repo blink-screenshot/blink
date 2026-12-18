@@ -91,7 +91,7 @@ Blink checks for updates once a day. Installing an update is one click; the down
 - **Windows 10 and 11, 64-bit only** for now. The editor is portable; capture, hotkeys and the tray are Windows code. See [docs/PLATFORMS.md](docs/PLATFORMS.md) for what macOS and Linux need.
 - **Screen recording** has no sound yet, records one monitor at a time, and a window is recorded as the area it had when you started (it does not follow the window if you move it). Windows N editions need the Media Feature Pack for it.
 - **Text recognition reads the languages installed in Windows** (Settings > Time & language > Language & region). It reads printed screen text well and handwriting poorly, and it can misread characters: *Find private info* is a help, not a guarantee.
-- **Scrolling capture** scrolls with simulated mouse wheel steps. It works in browsers, editors, chat apps and File Explorer; it can stop early on content that changes while scrolling (video, animations, lazy loading).
+- **Scrolling capture** starts where you are on the page and scrolls down from there, with simulated mouse wheel steps. It works in browsers, editors, chat apps and File Explorer; it can stop early on content that changes while scrolling (video, animations, lazy loading).
 
 ## Support Blink
 

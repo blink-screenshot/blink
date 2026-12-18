@@ -7,6 +7,7 @@ All notable changes to Blink, per version. Every version is on [GitHub](https://
 ### Improvements
 
 - **Snap a pinned screenshot to the side of the screen.** Drag a pin against the left or right edge, into a corner or to the top, or press `Win` + an arrow key, and it snaps into place like any other window. The screenshot is shown whole inside it. Dragging an edge still keeps the screenshot's shape; hold `Shift` while you drag to give the pin any size you like.
+- **Scrolling capture starts where you are.** It no longer jumps to the top of the page first, but captures from the part you see and scrolls down from there. Want the whole page? Scroll to the top before you start.
 
 ### Bug fixes
 

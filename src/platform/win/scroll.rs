@@ -1,5 +1,6 @@
 //! Scrolling ("full page") capture: scrolls the area under the selection with synthetic
-//! mouse-wheel input, grabs a frame after each step and stitches the frames.
+//! mouse-wheel input, grabs a frame after each step and stitches the frames. It starts at
+//! the current scroll position and goes down from there.
 //!
 //! This works with anything that scrolls on the mouse wheel (browsers, editors, chat apps,
 //! Explorer). It cannot work for content that changes while scrolling (videos, animated
@@ -72,24 +73,15 @@ pub fn capture(rect: IRect, cfg: &Config) -> Option<RgbaImage> {
     }
     std::thread::sleep(Duration::from_millis(120));
 
-    // Scroll to the top first.
-    let mut before = grab_rgba(rect, false)?;
-    for _ in 0..40 {
-        if escape_pressed() {
-            return Some(before);
-        }
-        for _ in 0..4 {
-            wheel(10);
-        }
-        let after = settled_frame(rect, delay)?;
-        if after == before || nearly_equal(&after, &before) {
-            break;
-        }
-        before = after;
+    // Start from where the page is now: what is above the view stays out, so you choose
+    // the starting point by scrolling there before capturing.
+    let first = settled_frame(rect, delay)?;
+    if escape_pressed() {
+        return Some(first);
     }
 
     let mut st = Stitcher::new(cfg.scroll_max_height);
-    st.push(before, None);
+    st.push(first, None);
     let mut notches = 2;
     let mut px_per_notch: Option<f32> = None;
     let mut retried = false;
