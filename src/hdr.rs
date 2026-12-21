@@ -11,9 +11,14 @@
 //! - Without anything brighter than SDR white the curve is the identity: the result is the
 //!   same as BitBlt's, so screenshots of ordinary apps do not change.
 //! - With brighter content, the brightest part of the range (above `KNEE`) is compressed so
-//!   the brightest pixel lands on white and highlights keep their detail. The price: the top
-//!   of the SDR range is compressed a little too (SDR white ends at about 243 instead of
-//!   255), which is unavoidable in 8 bits.
+//!   the peak lands on white and highlights keep their detail. The peak is not the single
+//!   brightest pixel but the brightness that all but `CLIP_SHARE` of the pixels stay below
+//!   (`Peaks`): a few specular pixels or a small sun clip to white instead of flattening every
+//!   other highlight. The price: the top of the SDR range is compressed a little too (SDR
+//!   white ends at about 243 instead of 255), which is unavoidable in 8 bits.
+//! - The compressed highlights share few 8-bit values, so pixels brighter than SDR white are
+//!   dithered (ordered, 8x8 Bayer) to hide banding in bright gradients. Pixels up to SDR
+//!   white are rounded as before, so ordinary apps keep flat, compressible areas.
 //! - The curve works on the largest of R, G and B and scales the three together, so hues
 //!   stay the same. Colours outside sRGB (wide-gamut content) are clipped at 0.
 //!
@@ -30,6 +35,13 @@ const SDR_PEAK: f32 = 1.02;
 /// Peaks above this (4,000 nits at the default SDR white of 200 nits) are treated as this, so
 /// a broken pixel cannot flatten the rest.
 const MAX_PEAK: f32 = 50.0;
+
+/// The share of a picture's pixels that may be brighter than its peak and clip to white.
+pub const CLIP_SHARE: f64 = 0.001;
+
+/// Bins of `Peaks`, spaced evenly in log brightness between SDR white and `MAX_PEAK`: about
+/// 0.8% apart.
+const PEAK_BINS: usize = 512;
 
 /// The tone curve for one picture, from its brightest value (1.0 = SDR white).
 #[derive(Clone, Copy, Debug)]
@@ -88,29 +100,56 @@ pub fn half_to_f32(h: u16) -> f32 {
 /// Linear light 0..=1 to an 8-bit sRGB value, through a table.
 pub struct Srgb {
     lut: Vec<u8>,
+    /// The same in 1/256ths of an 8-bit value, for dithering.
+    fine: Vec<u16>,
 }
 
 const LUT_SIZE: usize = 16_384;
 
 impl Default for Srgb {
     fn default() -> Self {
-        let lut = (0..LUT_SIZE)
-            .map(|i| {
-                let l = i as f32 / (LUT_SIZE - 1) as f32;
-                let v = if l <= 0.003_130_8 { 12.92 * l } else { 1.055 * l.powf(1.0 / 2.4) - 0.055 };
-                (v * 255.0 + 0.5).clamp(0.0, 255.0) as u8
-            })
-            .collect();
-        Srgb { lut }
+        let v = |i: usize| {
+            let l = i as f32 / (LUT_SIZE - 1) as f32;
+            if l <= 0.003_130_8 {
+                12.92 * l
+            } else {
+                1.055 * l.powf(1.0 / 2.4) - 0.055
+            }
+        };
+        let lut = (0..LUT_SIZE).map(|i| (v(i) * 255.0 + 0.5).clamp(0.0, 255.0) as u8).collect();
+        let fine = (0..LUT_SIZE).map(|i| (v(i) * 255.0 * 256.0 + 0.5).clamp(0.0, 65_280.0) as u16).collect();
+        Srgb { lut, fine }
     }
 }
 
 impl Srgb {
     pub fn encode(&self, l: f32) -> u8 {
+        self.lut[Self::index(l)]
+    }
+
+    /// As `encode`, but rounded up or down by `threshold` (0..256, from `BAYER`) instead of to
+    /// the nearest value, so over an area the average is the exact value.
+    pub fn encode_dithered(&self, l: f32, threshold: u16) -> u8 {
+        ((self.fine[Self::index(l)] as u32 + threshold as u32) >> 8).min(255) as u8
+    }
+
+    fn index(l: f32) -> usize {
         // NaN becomes 0 through `as usize`.
-        self.lut[((l.clamp(0.0, 1.0) * (LUT_SIZE - 1) as f32) + 0.5) as usize]
+        ((l.clamp(0.0, 1.0) * (LUT_SIZE - 1) as f32) + 0.5) as usize
     }
 }
+
+/// An 8x8 ordered-dither (Bayer) matrix, 0..64.
+const BAYER: [[u8; 8]; 8] = [
+    [0, 32, 8, 40, 2, 34, 10, 42],
+    [48, 16, 56, 24, 50, 18, 58, 26],
+    [12, 44, 4, 36, 14, 46, 6, 38],
+    [60, 28, 52, 20, 62, 30, 54, 22],
+    [3, 35, 11, 43, 1, 33, 9, 41],
+    [51, 19, 59, 27, 49, 17, 57, 25],
+    [15, 47, 7, 39, 13, 45, 5, 37],
+    [63, 31, 55, 23, 61, 29, 53, 21],
+];
 
 /// R, G and B of one RGBA half-float pixel (8 bytes, little-endian), divided by `white`.
 fn pixel(p: &[u8], white: f32) -> [f32; 3] {
@@ -118,31 +157,79 @@ fn pixel(p: &[u8], white: f32) -> [f32; 3] {
     [c(0), c(2), c(4)]
 }
 
-/// The brightest channel in a row of RGBA half floats (8 bytes per pixel), where `white` is
-/// SDR white in scRGB units (1.0 = 80 nits). NaN and infinity are skipped.
-pub fn row_peak(row: &[u8], white: f32) -> f32 {
-    let mut peak = 0.0f32;
-    for p in row.chunks_exact(8) {
-        for v in pixel(p, white) {
-            if v.is_finite() && v > peak {
-                peak = v;
+/// How bright the pixels of a picture are, to find its peak. Each pixel counts with its
+/// brightest channel (1.0 = SDR white); NaN and infinity are skipped.
+pub struct Peaks {
+    /// Pixels above SDR white, per bin (see `PEAK_BINS`); brighter than `MAX_PEAK` in the last.
+    bins: Vec<u64>,
+    total: u64,
+    max: f32,
+}
+
+impl Default for Peaks {
+    fn default() -> Self {
+        Peaks { bins: vec![0; PEAK_BINS], total: 0, max: 0.0 }
+    }
+}
+
+impl Peaks {
+    /// Adds a row of RGBA half floats (8 bytes per pixel), where `white` is SDR white in scRGB
+    /// units (1.0 = 80 nits).
+    pub fn add_row(&mut self, row: &[u8], white: f32) {
+        for p in row.chunks_exact(8) {
+            let v = pixel(p, white).into_iter().filter(|v| v.is_finite()).fold(0.0f32, f32::max);
+            self.total += 1;
+            self.max = self.max.max(v);
+            if v > 1.0 {
+                let i = (v.ln() / MAX_PEAK.ln() * PEAK_BINS as f32) as usize;
+                self.bins[i.min(PEAK_BINS - 1)] += 1;
             }
         }
     }
-    peak
+
+    /// The brightest pixel.
+    pub fn max(&self) -> f32 {
+        self.max
+    }
+
+    /// The brightness that all but `share` of the pixels stay at or below (rounded up to the
+    /// top of its bin, never above `max`). When no more than `share` of the pixels are
+    /// brighter than SDR white, SDR white (or `max`, if darker).
+    pub fn peak(&self, share: f64) -> f32 {
+        let allowed = (self.total as f64 * share) as u64;
+        let mut above = 0u64;
+        for (i, &n) in self.bins.iter().enumerate().rev() {
+            above += n;
+            if above > allowed {
+                let top = MAX_PEAK.powf((i + 1) as f32 / PEAK_BINS as f32);
+                return top.min(self.max);
+            }
+        }
+        self.max.min(1.0)
+    }
 }
 
 /// Tone maps a row of RGBA half floats (8 bytes per pixel) into BGRA (4 bytes per pixel),
-/// leaving the alpha bytes of `out` as they are. `out` must hold as many pixels as `row`.
-pub fn map_row(row: &[u8], white: f32, curve: &Curve, srgb: &Srgb, out: &mut [u8]) {
-    for (p, o) in row.chunks_exact(8).zip(out.chunks_exact_mut(4)) {
+/// leaving the alpha bytes of `out` as they are. `out` must hold as many pixels as `row`; `y`
+/// is the row's place in the picture (for the dither pattern).
+pub fn map_row(row: &[u8], y: usize, white: f32, curve: &Curve, srgb: &Srgb, out: &mut [u8]) {
+    let bayer = &BAYER[y % 8];
+    for (x, (p, o)) in row.chunks_exact(8).zip(out.chunks_exact_mut(4)).enumerate() {
         let [r, g, b] = pixel(p, white).map(|v| if v.is_finite() { v.max(0.0) } else { 0.0 });
         let max = r.max(g).max(b);
         // Scale the three channels together: same hue, brightness from the curve.
         let s = if max > KNEE && !curve.is_identity() { curve.apply(max) / max } else { 1.0 };
-        o[0] = srgb.encode(b * s);
-        o[1] = srgb.encode(g * s);
-        o[2] = srgb.encode(r * s);
+        if max > 1.0 && !curve.is_identity() {
+            // A compressed highlight: dithered, against banding.
+            let t = bayer[x % 8] as u16 * 4 + 2;
+            o[0] = srgb.encode_dithered(b * s, t);
+            o[1] = srgb.encode_dithered(g * s, t);
+            o[2] = srgb.encode_dithered(r * s, t);
+        } else {
+            o[0] = srgb.encode(b * s);
+            o[1] = srgb.encode(g * s);
+            o[2] = srgb.encode(r * s);
+        }
     }
 }
 
@@ -155,7 +242,7 @@ pub fn mean_mapped(row: &[u8], white: f32, curve: &Curve, srgb: &Srgb) -> (u64, 
     let mut out = [0u8; 4];
     let (mut sum, mut n) = (0u64, 0u64);
     for p in row.chunks_exact(8).step_by(SAMPLE) {
-        map_row(p, white, curve, srgb, &mut out);
+        map_row(p, 0, white, curve, srgb, &mut out);
         sum += out[..3].iter().map(|&v| v as u64).sum::<u64>();
         n += 3;
     }
@@ -200,6 +287,16 @@ mod tests {
 
     fn rgba_half(px: &[[f32; 3]]) -> Vec<u8> {
         px.iter().flat_map(|[r, g, b]| [*r, *g, *b, 1.0]).flat_map(|v| f32_to_half(v).to_le_bytes()).collect()
+    }
+
+    fn peaks(row: &[u8], white: f32) -> Peaks {
+        let mut p = Peaks::default();
+        p.add_row(row, white);
+        p
+    }
+
+    fn curve_for(row: &[u8], white: f32) -> Curve {
+        Curve::new(peaks(row, white).peak(CLIP_SHARE))
     }
 
     #[test]
@@ -260,19 +357,19 @@ mod tests {
         let white = 2.5; // 200 nits
                          // SDR white, mid grey, a bright orange highlight, an out-of-gamut colour.
         let row = rgba_half(&[[2.5, 2.5, 2.5], [0.5, 0.5, 0.5], [10.0, 5.0, 0.0], [-0.1, 0.5, 1.0]]);
-        let peak = row_peak(&row, white);
+        let peak = peaks(&row, white).peak(CLIP_SHARE);
         assert!((peak - 4.0).abs() < 0.01);
 
         // Without highlights, as an SDR screen: white is 255, mid grey (0.2 linear) is 124.
         let sdr = rgba_half(&[[2.5, 2.5, 2.5], [0.5, 0.5, 0.5]]);
-        let curve = Curve::new(row_peak(&sdr, white));
+        let curve = curve_for(&sdr, white);
         let mut out = vec![7u8; 8];
-        map_row(&sdr, white, &curve, &srgb, &mut out);
+        map_row(&sdr, 0, white, &curve, &srgb, &mut out);
         assert_eq!(out, [255, 255, 255, 7, 124, 124, 124, 7]);
 
         let curve = Curve::new(peak);
         let mut out = vec![0u8; 16];
-        map_row(&row, white, &curve, &srgb, &mut out);
+        map_row(&row, 0, white, &curve, &srgb, &mut out);
         // White is compressed a little, mid grey not at all.
         assert!(out[0] > 235 && out[0] < 255 && out[0] == out[1] && out[1] == out[2]);
         assert_eq!(&out[4..7], [124, 124, 124]);
@@ -291,7 +388,7 @@ mod tests {
         let white = 2.5;
         // A black frame next to BitBlt's picture of a light window: wrong.
         let black = rgba_half(&[[0.0; 3]; 8]);
-        let curve = Curve::new(row_peak(&black, white));
+        let curve = curve_for(&black, white);
         let (s, n) = mean_mapped(&black, white, &curve, &srgb);
         assert_eq!((s, n), (0, 6));
         let light: Vec<u8> = [[200u8, 210, 220, 0]; 8].concat();
@@ -300,7 +397,7 @@ mod tests {
         assert!(looks_blank(s as f32 / n as f32, ls as f32 / ln as f32));
         // The same picture in scRGB: right, also with highlights compressed.
         let same = rgba_half(&[[1.5, 1.5, 1.5], [0.5, 0.5, 0.5], [10.0, 10.0, 10.0], [2.5, 2.5, 2.5]]);
-        let curve = Curve::new(row_peak(&same, white));
+        let curve = curve_for(&same, white);
         let (s, n) = mean_mapped(&same, white, &curve, &srgb);
         assert!(!looks_blank(s as f32 / n as f32, 210.0));
         // A dark screen cannot be judged: never blank.
@@ -312,9 +409,66 @@ mod tests {
     fn broken_values_do_not_spread() {
         let srgb = Srgb::default();
         let row: Vec<u8> = [0x7e00u16, 0x7c00, 0x3c00, 0x3c00].iter().flat_map(|h| h.to_le_bytes()).collect();
-        assert_eq!(row_peak(&row, 1.0), 1.0);
+        assert_eq!(peaks(&row, 1.0).max(), 1.0);
         let mut out = vec![0u8; 4];
-        map_row(&row, 1.0, &Curve::new(1.0), &srgb, &mut out);
+        map_row(&row, 0, 1.0, &Curve::new(1.0), &srgb, &mut out);
         assert_eq!(&out[..3], [255, 0, 0]);
+    }
+
+    #[test]
+    fn a_few_hot_pixels_do_not_set_the_peak() {
+        let white = 1.0;
+        // 10,000 pixels: highlights up to 3x SDR white, and 5 pixels (0.05%) of a 40x sun.
+        let mut px = vec![[0.5f32; 3]; 9_000];
+        px.extend((0..995).map(|i| [1.0 + 2.0 * i as f32 / 994.0; 3]));
+        px.extend([[40.0; 3]; 5]);
+        let p = peaks(&rgba_half(&px), white);
+        assert_eq!(p.max(), 40.0);
+        let peak = p.peak(CLIP_SHARE);
+        assert!(peak > 2.95 && peak < 3.05, "peak {peak}");
+        // With more of the sun than CLIP_SHARE, it is the peak.
+        px.extend([[40.0; 3]; 20]);
+        let peak = peaks(&rgba_half(&px), white).peak(CLIP_SHARE);
+        assert!(peak > 39.0 && peak <= 40.0, "peak {peak}");
+        // Highlights on fewer pixels than CLIP_SHARE: no compression at all (as BitBlt).
+        let mut few = vec![[0.9f32; 3]; 10_000];
+        few[0] = [5.0; 3];
+        let p = peaks(&rgba_half(&few), white);
+        assert!(Curve::new(p.peak(CLIP_SHARE)).is_identity());
+        assert_eq!(p.max(), 5.0);
+        // Nothing bright: the brightest pixel.
+        let dark = peaks(&rgba_half(&[[0.25f32; 3]; 100]), white).peak(CLIP_SHARE);
+        assert_eq!(dark, 0.25);
+    }
+
+    #[test]
+    fn highlights_are_dithered_and_sdr_is_not() {
+        let srgb = Srgb::default();
+        // The dithered values average to the exact value, also between two 8-bit values.
+        for l in [0.85f32, 0.9, 0.93, 0.97] {
+            let exact = srgb.fine[Srgb::index(l)] as f32 / 256.0;
+            let sum: u32 = BAYER.iter().flatten().map(|&b| srgb.encode_dithered(l, b as u16 * 4 + 2) as u32).sum();
+            let mean = sum as f32 / 64.0;
+            assert!((mean - exact).abs() < 0.03, "l {l}: {mean} vs {exact}");
+            assert!((srgb.encode(l) as f32 - exact).abs() <= 0.5);
+        }
+        assert_eq!(srgb.encode_dithered(1.0, 254), 255);
+        assert_eq!(srgb.encode_dithered(0.0, 254), 0);
+
+        let white = 1.0;
+        let curve = Curve::new(4.0);
+        // A flat area at SDR white stays flat; a flat highlight is spread over two values.
+        let flat = rgba_half(&[[1.0; 3]; 8]);
+        let bright = rgba_half(&[[1.6; 3]; 8]);
+        let (mut a, mut b) = (std::collections::BTreeSet::new(), std::collections::BTreeSet::new());
+        for y in 0..8 {
+            let mut out = vec![0u8; 32];
+            map_row(&flat, y, white, &curve, &srgb, &mut out);
+            a.extend(out.chunks(4).map(|p| p[0]));
+            map_row(&bright, y, white, &curve, &srgb, &mut out);
+            b.extend(out.chunks(4).map(|p| p[0]));
+        }
+        assert_eq!(a.len(), 1);
+        assert_eq!(b.len(), 2, "{b:?}");
     }
 }
