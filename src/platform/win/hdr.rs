@@ -14,7 +14,7 @@
 //! costs nothing on PCs without an HDR screen.
 
 use super::capture::IRect;
-use crate::hdr::{looks_blank, map_row, mean_bgra, mean_mapped, row_peak, Curve, Srgb, SAMPLE};
+use crate::hdr::{looks_blank, map_row, mean_bgra, mean_mapped, Curve, Peaks, Srgb, CLIP_SHARE, SAMPLE};
 use std::io::Write;
 use windows::core::Interface;
 use windows::Win32::Foundation::HMODULE;
@@ -275,7 +275,11 @@ unsafe fn tone_map_monitor(mon: &HdrMonitor, area: IRect, dst_rect: IRect, dst: 
         let src = std::slice::from_raw_parts(mapped.pData as *const u8, pitch * local.h as usize);
         let row_bytes = local.w as usize * 8;
         let rows: Vec<&[u8]> = src.chunks(pitch).map(|r| &r[..row_bytes]).collect();
-        let peak = rows.iter().map(|r| row_peak(r, mon.white)).fold(0.0f32, f32::max);
+        let mut peaks = Peaks::default();
+        for r in &rows {
+            peaks.add_row(r, mon.white);
+        }
+        let (peak, brightest) = (peaks.peak(CLIP_SHARE), peaks.max());
         let curve = Curve::new(peak);
         let srgb = Srgb::default();
         let (mut sum, mut n) = (0u64, 0u64);
@@ -286,8 +290,8 @@ unsafe fn tone_map_monitor(mon: &HdrMonitor, area: IRect, dst_rect: IRect, dst: 
         }
         let hdr_mean = sum as f32 / n.max(1) as f32;
         let frame = format!(
-            "frame {attempt}: present time {}, {} frames, peak {peak:.2}x SDR white, average {hdr_mean:.0} \
-             (normal screenshot {sdr_mean:.0})",
+            "frame {attempt}: present time {}, {} frames, peak {peak:.2}x SDR white (brightest pixel \
+             {brightest:.2}x), average {hdr_mean:.0} (normal screenshot {sdr_mean:.0})",
             info.LastPresentTime, info.AccumulatedFrames
         );
         if looks_blank(hdr_mean, sdr_mean) {
@@ -302,11 +306,11 @@ unsafe fn tone_map_monitor(mon: &HdrMonitor, area: IRect, dst_rect: IRect, dst: 
         let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1).clamp(1, 16);
         let per = rows.len().div_ceil(threads).max(1);
         std::thread::scope(|s| {
-            for (src, dst) in rows.chunks(per).zip(out.chunks_mut(per)) {
+            for (i, (src, dst)) in rows.chunks(per).zip(out.chunks_mut(per)).enumerate() {
                 let (curve, srgb, white) = (&curve, &srgb, mon.white);
                 s.spawn(move || {
-                    for (r, o) in src.iter().zip(dst.iter_mut()) {
-                        map_row(r, white, curve, srgb, o);
+                    for (j, (r, o)) in src.iter().zip(dst.iter_mut()).enumerate() {
+                        map_row(r, i * per + j, white, curve, srgb, o);
                     }
                 });
             }
@@ -316,7 +320,13 @@ unsafe fn tone_map_monitor(mon: &HdrMonitor, area: IRect, dst_rect: IRect, dst: 
             "monitor {:?}: SDR white {:.0} nits, {frame}{}",
             mon.rect,
             mon.white * 80.0,
-            if curve.is_identity() { " (no highlights, unchanged)" } else { ", highlights compressed" }
+            if !curve.is_identity() {
+                ", highlights compressed and dithered"
+            } else if brightest > 1.02 {
+                " (too few bright pixels to compress: clipped, unchanged)"
+            } else {
+                " (no highlights, unchanged)"
+            }
         ));
         return Ok(());
     }

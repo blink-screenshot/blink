@@ -2,6 +2,12 @@
 
 All notable changes to Blink, per version. Every version is on [GitHub](https://github.com/blink-screenshot/blink/releases) with its installer; the release notes are taken from this file.
 
+## [1.8.2] - 2026-12-21
+
+### Improvements
+
+- **Better screenshots of HDR screens (experimental).** With *Tone map HDR screens* on, a few very bright pixels, such as a small sun or a reflection, no longer make every other bright part of the picture duller: they turn white and the rest keeps its brightness. Bright gradients, like a sky, show smoother transitions instead of visible bands. Ordinary apps look exactly as before. `%LOCALAPPDATA%\Blink\hdr.log` now also shows the brightest pixel next to the peak Blink used.
+
 ## [1.8.1] - 2026-12-17
 
 ### Improvements
