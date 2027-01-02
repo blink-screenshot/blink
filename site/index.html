@@ -257,7 +257,7 @@
   .support { display: flex; flex-wrap: wrap; gap: 12px; justify-content: center; margin-top: 26px; }
 
   /* hero download buttons: the label plus a small line with what you get */
-  .btn.tall { min-height: 58px; flex-direction: column; gap: 0; line-height: 1.2; padding: 8px 24px; }
+  .btn.tall { min-height: 58px; flex-direction: column; gap: 0; line-height: 1.2; text-align: center; padding: 8px 24px; }
   .btn.tall small { font-size: .78rem; font-weight: 500; opacity: .75; }
 
   /* overview: every main feature at a glance, each tile links to its section */
@@ -346,8 +346,8 @@
         <p class="lead">Capture a region, a window or a whole scrolling page. Mark it up, let Blink find and hide what is private, and put it on a background or a device. Copy text and tables straight off the screen. One small, native app that stays out of your way.</p>
         <div class="cta-row">
           <a class="btn primary tall" data-os="windows" href="https://github.com/blink-screenshot/blink/releases/latest/download/Blink-Setup.exe">Download for Windows<small>Windows 10 and 11, 3 MB</small></a>
-          <a class="btn tall" data-os="mac" href="https://github.com/blink-screenshot/blink/releases/latest/download/Blink-macOS.dmg">Download for macOS<small>macOS 12 and newer, @DMG@ MB</small></a>
-          <a class="btn tall" data-os="linux" href="#download">Download for Linux<small>.deb or .tar.gz, @DEB@ MB</small></a>
+          <a class="btn tall" data-os="mac" href="https://github.com/blink-screenshot/blink/releases/latest/download/Blink-macOS.dmg">Download for macOS<small>macOS 12 and newer, 14 MB</small></a>
+          <a class="btn tall" data-os="linux" href="#download">Download for Linux<small>.deb or .tar.gz, 6 MB</small></a>
         </div>
         <p class="fine">Free, open source (GPL-3.0), <a href="https://github.com/blink-screenshot/blink">source on GitHub</a>. No account, no ads, no telemetry. <a href="#download">More downloads and how to install</a></p>
       </div>
@@ -906,7 +906,7 @@
             <span class="badge ok">New</span>
           </div>
           <p>macOS 12 and newer, for Apple silicon and Intel.</p>
-          <a class="btn primary tall" href="https://github.com/blink-screenshot/blink/releases/latest/download/Blink-macOS.dmg">Disk image<small>@DMG@ MB</small></a>
+          <a class="btn primary tall" href="https://github.com/blink-screenshot/blink/releases/latest/download/Blink-macOS.dmg">Disk image<small>14 MB</small></a>
           <ul class="diff">
             <li><b>Install</b>: open it and drag Blink to Applications.</li>
             <li><b>First start</b>: Blink is not notarized by Apple, so macOS stops it. Choose <i>Open Anyway</i> in <i>System Settings, Privacy &amp; Security</i>.</li>
@@ -921,10 +921,10 @@
             <h3>Linux</h3>
             <span class="badge ok">New</span>
           </div>
-          <p>64-bit, from Ubuntu 22.04, Debian 12 or Fedora 36. X11 and Wayland.</p>
+          <p>64-bit, from Ubuntu 22.04, Debian 12 or Fedora 36. 6 to 8 MB.</p>
           <div class="dl-choice"><div class="row2">
-            <a class="btn primary tall" href="https://github.com/blink-screenshot/blink/releases/latest/download/Blink-amd64.deb">.deb<small>@DEB@ MB, Debian, Ubuntu</small></a>
-            <a class="btn tall" href="https://github.com/blink-screenshot/blink/releases/latest/download/Blink-linux-x86_64.tar.gz">.tar.gz<small>@TAR@ MB, any distribution</small></a>
+            <a class="btn primary tall" href="https://github.com/blink-screenshot/blink/releases/latest/download/Blink-amd64.deb">.deb<small>Debian, Ubuntu</small></a>
+            <a class="btn tall" href="https://github.com/blink-screenshot/blink/releases/latest/download/Blink-linux-x86_64.tar.gz">.tar.gz<small>All others</small></a>
           </div></div>
           <ul class="diff">
             <li><b>.deb</b>: <code>sudo apt install ./Blink-amd64.deb</code></li>
@@ -1031,6 +1031,17 @@
   <button type="button" aria-label="Close">&times;</button>
 </dialog>
 <script>
+  // The main download button is the one for the visitor's own system.
+  (function () {
+    var ua = navigator.userAgent;
+    var os = /Android|iPhone|iPad/.test(ua) ? "" : /Mac OS X/.test(ua) ? "mac" : /Linux/.test(ua) ? "linux" : "";
+    var mine = os && document.querySelector('.hero [data-os="' + os + '"]');
+    if (!mine) return;
+    document.querySelector(".hero .btn.primary").classList.remove("primary");
+    mine.classList.add("primary");
+    mine.parentNode.prepend(mine);
+  })();
+
   // Screenshots open larger in a lightbox: click, Enter or Space; Esc, a click or the button closes it.
   (function () {
     var box = document.querySelector("dialog.lightbox");
