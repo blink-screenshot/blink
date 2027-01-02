@@ -1,6 +1,6 @@
-//! Platform layer. Capturing, the tray icon, hotkeys and the selection overlay are
-//! Windows-only (raw Win32, no extra runtime). The editor and settings UI are portable,
-//! which also lets them be developed and tested on other systems.
+//! Platform layer: capturing, the tray icon, hotkeys and the selection overlay. On Windows this
+//! is raw Win32 without an extra runtime (`win`); macOS and Linux share `desktop`. The editor,
+//! the settings and everything else in `src` are the same everywhere.
 
 #[cfg(windows)]
 mod win;
@@ -8,9 +8,58 @@ mod win;
 pub use win::*;
 
 #[cfg(not(windows))]
-mod other;
+mod desktop;
 #[cfg(not(windows))]
-pub use other::*;
+pub use desktop::*;
+
+/// What Blink can do on this system. The interface leaves out what it cannot.
+#[derive(Clone, Copy, Debug)]
+pub struct Caps {
+    /// Screen recording.
+    pub record: bool,
+    /// Scrolling captures: an app may turn the mouse wheel over another window.
+    pub scrolling: bool,
+    /// Blink knows where the windows are, to capture one with a click.
+    pub windows: bool,
+    /// Also the panes inside a window (Ctrl+click).
+    pub panes: bool,
+    /// Hotkeys: Blink registers them. `false` when the desktop hands them out itself and has
+    /// no way for Blink to ask.
+    pub hotkeys: bool,
+    /// A hotkey can be taken from another app (keyboard hook).
+    pub force_hotkeys: bool,
+    /// The pointer in a screenshot.
+    pub pointer: bool,
+    /// Screenshots of HDR screens.
+    pub hdr: bool,
+    /// Dragging a screenshot out of the editor into another app.
+    pub drag_out: bool,
+    /// See-through pins.
+    pub opacity: bool,
+}
+
+impl Caps {
+    #[cfg(any(windows, test))]
+    const ALL: Caps = Caps {
+        record: true,
+        scrolling: true,
+        windows: true,
+        panes: true,
+        hotkeys: true,
+        force_hotkeys: true,
+        pointer: true,
+        hdr: true,
+        drag_out: true,
+        opacity: true,
+    };
+}
+
+pub fn caps() -> Caps {
+    #[cfg(any(windows, test))]
+    return Caps::ALL;
+    #[cfg(not(any(windows, test)))]
+    desktop::system_caps()
+}
 
 /// What `Blink --capture <kind>` captures. The tray process does the capture: a running
 /// one is asked to, otherwise Blink starts it.
@@ -65,10 +114,12 @@ impl CaptureKind {
     }
 
     /// Sent as the `WPARAM` of the capture request. 0 (what older senders send) is a region.
+    #[cfg_attr(not(windows), allow(dead_code))]
     pub fn code(self) -> usize {
         self as usize + 1
     }
 
+    #[cfg_attr(not(windows), allow(dead_code))]
     pub fn from_code(code: usize) -> CaptureKind {
         code.checked_sub(1).and_then(|i| Self::ALL.get(i).copied()).unwrap_or(CaptureKind::Region)
     }

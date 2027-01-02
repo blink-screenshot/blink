@@ -19,6 +19,17 @@ pub struct Hotkey {
 
 pub const VK_SNAPSHOT: u32 = 0x2C;
 
+/// What the modifier keys are called on this system.
+pub const CTRL: &str = if cfg!(target_os = "macos") { "Control" } else { "Ctrl" };
+pub const ALT: &str = if cfg!(target_os = "macos") { "Option" } else { "Alt" };
+pub const WIN: &str = if cfg!(windows) {
+    "Win"
+} else if cfg!(target_os = "macos") {
+    "Cmd"
+} else {
+    "Super"
+};
+
 impl Hotkey {
     pub const fn new(ctrl: bool, alt: bool, shift: bool, vk: u32) -> Self {
         Self { ctrl, alt, shift, win: false, vk, force: false }
@@ -39,16 +50,16 @@ impl Hotkey {
         }
         let mut parts = Vec::new();
         if self.ctrl {
-            parts.push("Ctrl".to_string());
+            parts.push(CTRL.to_string());
         }
         if self.alt {
-            parts.push("Alt".to_string());
+            parts.push(ALT.to_string());
         }
         if self.shift {
             parts.push("Shift".to_string());
         }
         if self.win {
-            parts.push("Win".to_string());
+            parts.push(WIN.to_string());
         }
         parts.push(key_name(self.vk));
         parts.join(" + ")
@@ -57,7 +68,11 @@ impl Hotkey {
 
 /// Keys offered in the settings UI, as (virtual-key code, name).
 pub fn selectable_keys() -> Vec<(u32, String)> {
-    let mut keys = vec![(0, crate::i18n::t("(none)").to_string()), (VK_SNAPSHOT, "Print Screen".to_string())];
+    let mut keys = vec![(0, crate::i18n::t("(none)").to_string())];
+    // A Mac has no such key.
+    if !cfg!(target_os = "macos") {
+        keys.push((VK_SNAPSHOT, "Print Screen".to_string()));
+    }
     for (i, f) in (0x70..=0x87).enumerate() {
         keys.push((f, format!("F{}", i + 1)));
     }
@@ -105,6 +120,25 @@ pub struct Hotkeys {
     pub repeat: Hotkey,
 }
 
+/// Next to the combinations macOS has for its own screenshots (Cmd + Shift + 3, 4, 5 and 6).
+#[cfg(target_os = "macos")]
+impl Default for Hotkeys {
+    fn default() -> Self {
+        let key = |c: char| Hotkey { win: true, ..Hotkey::new(false, false, true, c as u32) };
+        Self {
+            region: key('2'),
+            fullscreen: key('1'),
+            active_window: key('7'),
+            scrolling: key('8'),
+            picker: key('0'),
+            text: key('9'),
+            record: Hotkey::none(),
+            repeat: Hotkey::none(),
+        }
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
 impl Default for Hotkeys {
     fn default() -> Self {
         Self {
@@ -135,6 +169,17 @@ impl Hotkeys {
             ("repeat", crate::i18n::t("Repeat last capture"), self.repeat),
             ("picker", crate::i18n::t("Capture menu"), self.picker),
         ]
+    }
+    /// The ones this system can do (see `platform::caps`).
+    pub fn available(&self) -> Vec<(&'static str, &'static str, Hotkey)> {
+        let caps = crate::platform::caps();
+        let can = |id: &str| match id {
+            "active_window" => caps.windows,
+            "scrolling" => caps.scrolling,
+            "record" => caps.record,
+            _ => true,
+        };
+        self.list().into_iter().filter(|k| can(k.0)).collect()
     }
     pub fn get_mut(&mut self, id: &str) -> Option<&mut Hotkey> {
         match id {
@@ -191,6 +236,8 @@ pub enum HotkeyState {
     /// Another app (or Windows) has registered this combination.
     InUse,
     Disabled,
+    /// The desktop does not let apps have hotkeys (some Wayland desktops).
+    Unavailable,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -428,7 +475,8 @@ impl Default for Config {
             start_with_windows: true,
             show_magnifier: true,
             adjust_selection: false,
-            tray_click_captures: true,
+            // An icon in the menu bar of a Mac opens its menu.
+            tray_click_captures: !cfg!(target_os = "macos"),
             close_editor_after_copy: false,
             close_editor_after_save: false,
             scroll_delay_ms: 120,
@@ -550,6 +598,7 @@ mod tests {
         // Snipping Tool, Win + Alt + R the Game Bar.
         let taken = [Hotkey::new(false, true, true, VK_SNAPSHOT)];
         assert!(taken.iter().all(|t| !t.same_combo(&h.record)));
+        #[cfg(not(target_os = "macos"))]
         assert_eq!(h.record.label(), "Ctrl + Alt + Shift + Print Screen");
     }
 
@@ -580,7 +629,10 @@ mod tests {
 
     #[test]
     fn labels() {
+        #[cfg(not(target_os = "macos"))]
         assert_eq!(Hotkeys::default().scrolling.label(), "Ctrl + Shift + Print Screen");
+        #[cfg(target_os = "macos")]
+        assert_eq!(Hotkeys::default().scrolling.label(), "Shift + Cmd + 8");
         assert_eq!(Hotkey::none().label(), "(none)");
     }
 }

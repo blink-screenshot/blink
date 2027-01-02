@@ -59,10 +59,10 @@ jobs:
           name: Blink-windows
           path: dist/*.exe
 
-  # The editor, the renderer and the stitching are portable: test them on Linux too, so
-  # contributors without Windows get the same checks. Also keeps THIRD-PARTY-NOTICES.md current.
+  # On the oldest Ubuntu that Blink supports: the packages need at least its glibc.
+  # Also keeps THIRD-PARTY-NOTICES.md current.
   linux:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -78,6 +78,89 @@ jobs:
 
       - name: Release notes script
         run: python3 tools/release_notes.py --self-test
+
+      - name: Install tools
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -qy --no-install-recommends squashfs-tools desktop-file-utils \
+            xvfb openbox dbus xdotool xclip x11-xserver-utils imagemagick libgl1-mesa-dri libegl1
+
+      - name: TEMPORARY find runtime
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api repos/AppImage/type2-runtime/releases --jq '.[]|[.tag_name,.published_at,(.assets[]|select(.name=="runtime-x86_64")|.digest)]|@tsv'
+          tag=$(gh api repos/AppImage/type2-runtime/releases --jq '[.[]|select(.tag_name!="continuous")][0].tag_name // "continuous"')
+          sha=$(curl -fsSL https://github.com/AppImage/type2-runtime/releases/download/$tag/runtime-x86_64 | sha256sum | cut -d" " -f1)
+          echo "PIN $tag $sha"
+          sed -i "s/@TAG@/$tag/; s/@SHA@/$sha/" tools/package_linux.sh
+
+      - name: Build packages
+        run: |
+          desktop-file-validate packaging/linux/*.desktop
+          ./tools/package_linux.sh
+
+      - name: Install the .deb and try it
+        run: |
+          sudo apt-get install -qy ./dist/Blink-amd64.deb
+          ./tools/smoke_linux.sh /usr/bin/blink
+
+      - name: Try the AppImage
+        run: APPIMAGE_EXTRACT_AND_RUN=1 ./tools/smoke_linux.sh dist/Blink-x86_64.AppImage
+
+      - name: Report sizes
+        run: ls -l dist | awk 'NR > 1 { printf "%s: %.2f MB\n", $9, $5 / 1048576 }' | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Blink-linux
+          path: dist/*
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: smoke-linux
+          path: target/smoke
+          if-no-files-found: ignore
+
+  macos:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable branch
+        with:
+          targets: aarch64-apple-darwin, x86_64-apple-darwin
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+
+      - name: Test
+        run: cargo test --release
+
+      - name: Build the app
+        run: ./tools/package_mac.sh
+
+      - name: Install it and try it
+        run: |
+          brew install cliclick
+          ./tools/smoke_mac.sh
+
+      - name: Report sizes
+        run: ls -l dist | awk 'NR > 1 { printf "%s: %.2f MB\n", $9, $5 / 1048576 }' | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: Blink-macos
+          path: dist/*
+          if-no-files-found: ignore
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: smoke-macos
+          path: target/smoke
+          if-no-files-found: ignore
 
   # Which versions in CHANGELOG.md have no release tag yet, and which commit each one is.
   plan:

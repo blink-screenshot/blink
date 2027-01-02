@@ -2,13 +2,13 @@
 
 use super::{EditorApp, EyeTarget, Tool};
 use crate::annot::{arrow_geometry, shape_outline, ArrowHead, HeadShape, Kind, RedactMode, ShapeKind, Style};
-use crate::i18n::{t, tf};
+use crate::i18n::{keys, t, tf};
 use crate::platform;
 use crate::render::Fonts;
 use crate::theme::{self, pal};
 use eframe::egui::{
-    self, pos2, vec2, Align, Align2, Color32, CornerRadius, FontData, FontDefinitions, FontFamily, FontId, Layout,
-    Margin, Painter, Pos2, Rect, Response, RichText, Role, Sense, Shape, Stroke, StrokeKind, Ui, Vec2, WidgetInfo,
+    self, pos2, vec2, Align, Align2, Color32, CornerRadius, FontDefinitions, FontFamily, FontId, Layout, Margin,
+    Painter, Pos2, Rect, Response, RichText, Role, Sense, Shape, Stroke, StrokeKind, Ui, Vec2, WidgetInfo,
 };
 use std::sync::Arc;
 
@@ -28,19 +28,17 @@ const BUTTON_RADIUS: f32 = (CAPSULE_RADIUS as i8 - CAPSULE_MARGIN) as f32;
 
 pub fn setup_style(ctx: &egui::Context, fonts: &Arc<Fonts>) {
     let mut defs = FontDefinitions::default();
-    defs.font_data.insert("annot".into(), Arc::new(FontData::from_static(fonts.regular_bytes)));
-    defs.font_data.insert("annot_bold".into(), Arc::new(FontData::from_static(fonts.bold_bytes)));
-    defs.font_data.insert("annot_italic".into(), Arc::new(FontData::from_static(fonts.italic_bytes)));
-    defs.font_data.insert("annot_bold_italic".into(), Arc::new(FontData::from_static(fonts.bold_italic_bytes)));
-    defs.font_data.insert("ui_semibold".into(), Arc::new(FontData::from_static(fonts.semibold_bytes)));
+    defs.font_data.insert("annot".into(), Arc::new(fonts.regular_face.egui()));
+    defs.font_data.insert("annot_bold".into(), Arc::new(fonts.bold_face.egui()));
+    defs.font_data.insert("annot_italic".into(), Arc::new(fonts.italic_face.egui()));
+    defs.font_data.insert("annot_bold_italic".into(), Arc::new(fonts.bold_italic_face.egui()));
+    defs.font_data.insert("ui_semibold".into(), Arc::new(fonts.semibold_face.egui()));
     for name in ["annot", "annot_bold", "annot_italic", "annot_bold_italic", "ui_semibold"] {
         defs.families.insert(FontFamily::Name(name.into()), vec![name.into()]);
     }
-    // Use the system UI font (Segoe UI on Windows) for the interface as well.
-    if cfg!(windows) {
-        if let Some(list) = defs.families.get_mut(&FontFamily::Proportional) {
-            list.insert(0, "annot".into());
-        }
+    // The system's UI font (Segoe UI on Windows) for the interface as well.
+    if let Some(list) = defs.families.get_mut(&FontFamily::Proportional) {
+        list.insert(0, "annot".into());
     }
     ctx.set_fonts(defs);
 
@@ -299,22 +297,24 @@ pub fn toolbar(app: &mut EditorApp, ui: &mut egui::Ui) {
                     // The most used action: say clearly that it worked.
                     let copy_text =
                         if app.just_copied() { format!("\u{2714} {}", t("Copied")) } else { t("Copy").to_string() };
+                    let drag = crate::platform::caps().drag_out;
                     let copy = ui.add(
                         egui::Button::new(RichText::new(copy_text).color(ON_ACCENT).strong())
                             .fill(ACCENT)
                             .min_size(vec2(84.0, h))
-                            .sense(egui::Sense::click_and_drag()),
+                            .sense(if drag { egui::Sense::click_and_drag() } else { egui::Sense::click() }),
                     );
-                    if copy.drag_started() {
+                    if drag && copy.drag_started() {
                         app.drag_out();
                     }
                     if copy
-                        .on_hover_text(format!(
-                            "{}\n{}\n{}",
-                            t("Copy to clipboard (Ctrl+C)"),
-                            t("Copy and close: Ctrl+Enter"),
-                            t("Drag into another app to put the screenshot there")
-                        ))
+                        .on_hover_ui(|ui| {
+                            ui.label(t("Copy to clipboard (Ctrl+C)"));
+                            ui.label(t("Copy and close: Ctrl+Enter"));
+                            if drag {
+                                ui.label(t("Drag into another app to put the screenshot there"));
+                            }
+                        })
                         .clicked()
                     {
                         app.copy(ctx);
@@ -1333,11 +1333,11 @@ fn text_props(ui: &mut Ui, ctx: &egui::Context, app: &mut EditorApp) {
         if ui.button(t("Copy all")).on_hover_text(t("Copy all text in the image")).clicked() {
             app.copy_all_text(ctx);
         }
-        if ui.button(t("Select all")).on_hover_text("Ctrl+A").clicked() {
+        if ui.button(t("Select all")).on_hover_text(keys("Ctrl+A")).clicked() {
             app.select_all_text(ctx);
         }
         let any = !app.text_sel.is_empty();
-        if ui.add_enabled(any, egui::Button::new(t("Copy selection"))).on_hover_text("Ctrl+C").clicked() {
+        if ui.add_enabled(any, egui::Button::new(t("Copy selection"))).on_hover_text(keys("Ctrl+C")).clicked() {
             app.copy_selected_text(false);
         }
         if ui
@@ -1572,7 +1572,7 @@ pub fn shortcuts_window(app: &mut EditorApp, ctx: &egui::Context) {
                     }
                 });
                 section(&mut cols[1], t("Editing"));
-                let rows: [(&str, &str); 24] = [
+                let rows: [(&'static str, &str); 24] = [
                     ("Ctrl", t("Hold: select / move with any tool")),
                     ("Shift", t("While drawing: straight lines, squares")),
                     ("Del", t("Delete the selection")),
@@ -1600,7 +1600,7 @@ pub fn shortcuts_window(app: &mut EditorApp, ctx: &egui::Context) {
                 ];
                 egui::Grid::new("keys_edit").num_columns(2).spacing([14.0, 3.0]).show(&mut cols[1], |ui| {
                     for (k, what) in rows {
-                        key_label(ui, k);
+                        key_label(ui, keys(k));
                         ui.label(what);
                         ui.end_row();
                     }

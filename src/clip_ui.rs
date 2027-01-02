@@ -46,7 +46,8 @@ pub fn run(dir: &Path) -> Result<(), String> {
     if let Ok(icon) = eframe::icon_data::from_png_bytes(include_bytes!("../assets/blink.png")) {
         viewport = viewport.with_icon(Arc::new(icon));
     }
-    let options = eframe::NativeOptions { viewport, centered: true, ..Default::default() };
+    let mut options = eframe::NativeOptions { viewport, centered: true, ..Default::default() };
+    platform::window_setup(&mut options);
     eframe::run_native(
         "Blink clip",
         options,

@@ -379,10 +379,10 @@ pub fn preview(text: &str, max_chars: usize) -> String {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum OcrError {
-    /// This system has no OCR engine (Blink only reads text on Windows).
-    #[cfg_attr(windows, allow(dead_code))]
+    /// This system has no OCR engine (on Linux: Tesseract is not installed).
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     Unsupported,
-    /// Windows has no OCR language installed.
+    /// The OCR engine has no language installed.
     NoLanguage,
     Failed(String),
 }
@@ -390,7 +390,17 @@ pub enum OcrError {
 impl OcrError {
     pub fn message(&self) -> String {
         match self {
+            #[cfg(target_os = "linux")]
+            OcrError::Unsupported => t("Reading text needs Tesseract. Install the package tesseract-ocr (or \
+                 tesseract) of your distribution, with the languages you want to read.")
+            .into(),
+            #[cfg(target_os = "linux")]
+            OcrError::NoLanguage => t("Tesseract has no languages installed. Install the packages for them, such as \
+                 tesseract-ocr-eng.")
+            .into(),
+            #[cfg(not(target_os = "linux"))]
             OcrError::Unsupported => t("Reading text needs Windows 10 or 11.").into(),
+            #[cfg(not(target_os = "linux"))]
             OcrError::NoLanguage => t("Windows has no text recognition language installed. Add one in Settings > \
                  Time & language > Language & region (it comes with the language pack).")
             .into(),

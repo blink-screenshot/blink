@@ -2,12 +2,12 @@
 name = "blink"
 version = "1.8.2"
 edition = "2021"
-description = "Lightweight screenshot tool for Windows with an annotation editor, real redaction, backgrounds and device mockups"
+description = "Lightweight screenshot tool for Windows, macOS and Linux with an annotation editor, real redaction, backgrounds and device mockups"
 license = "GPL-3.0-or-later"
 repository = "https://github.com/blink-screenshot/blink"
 homepage = "https://blink-screenshot.github.io/blink/"
 readme = "README.md"
-keywords = ["screenshot", "screen-capture", "annotation", "windows"]
+keywords = ["screenshot", "screen-capture", "annotation", "ocr"]
 categories = ["multimedia::images"]
 publish = false
 build = "build.rs"
@@ -86,6 +86,38 @@ windows = { version = "0.58", default-features = false, features = [
     "Win32_System_WinRT",
     "Win32_UI_Shell",
 ] }
+
+# macOS and Linux: the capture overlay is a winit window per screen, painted in software
+# (the same winit as eframe's).
+[target.'cfg(not(windows))'.dependencies]
+winit = { version = "0.30", default-features = false, features = ["rwh_06"] }
+
+[target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
+softbuffer = { version = "0.4", default-features = false, features = ["x11", "x11-dlopen", "wayland", "wayland-dlopen"] }
+# X11: screen capture, windows, hotkeys, the pointer and the mouse wheel.
+x11rb = { version = "0.13", features = ["randr", "xfixes", "xtest", "resource_manager"] }
+# Wayland: where the screens are (xdg-output), to cut the portal's screenshot into screens.
+wayland-client = "0.31"
+wayland-protocols = { version = "0.32", features = ["client", "unstable"] }
+# The desktop portals (screenshots and global shortcuts on Wayland), D-Bus notifications and the
+# tray icon (StatusNotifierItem). All on the zbus that rfd already brings along.
+ashpd = { version = "0.11", default-features = false, features = ["async-std"] }
+zbus = { version = "5", default-features = false, features = ["async-io", "blocking-api"] }
+ksni = { version = "0.3", default-features = false, features = ["async-io", "blocking"] }
+futures-util = { version = "0.3", default-features = false }
+# The Wayland clipboard without going through XWayland.
+arboard = { version = "3.4", default-features = false, features = ["image-data", "wayland-data-control"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+softbuffer = { version = "0.4", default-features = false }
+tray-icon = { version = "0.21", default-features = false }
+global-hotkey = "0.7"
+objc2 = "0.6"
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSDictionary", "NSString", "NSError", "NSValue", "NSGeometry", "NSRange", "NSAttributedString", "NSUserDefaults", "NSLocale", "NSURL"] }
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSApplication", "NSResponder", "NSRunningApplication", "NSWorkspace", "NSWindow", "NSView", "NSScreen", "NSCursor", "NSImage", "NSEvent", "NSGraphicsContext", "objc2-core-foundation", "objc2-core-graphics"] }
+objc2-core-foundation = { version = "0.3", default-features = false, features = ["std", "CFArray", "CFDictionary", "CFNumber", "CFString", "CFBase", "CFData", "CFCGTypes", "CFBundle", "CFUUID", "objc2"] }
+objc2-core-graphics = { version = "0.3", default-features = false, features = ["std", "CGImage", "CGDataProvider", "CGColorSpace", "CGBitmapContext", "CGContext", "CGDirectDisplay", "CGDisplayConfiguration", "CGWindow", "CGEvent", "CGEventSource", "CGEventTypes", "CGError", "CGRemoteOperation", "CGGeometry", "objc2"] }
+objc2-vision = { version = "0.3", default-features = false, features = ["std", "VNRequest", "VNRequestHandler", "VNRecognizeTextRequest", "VNObservation", "VNTypes", "VNGeometry", "objc2-core-graphics", "objc2-core-foundation"] }
 
 [build-dependencies]
 embed-resource = "3"

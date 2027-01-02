@@ -395,7 +395,7 @@ pub fn selection_actions(app: &mut EditorApp, ctx: &egui::Context, sel: Rect, ca
                     let tip = if table {
                         t("Ctrl+C. Pasted in Excel, Word, Outlook or Teams it becomes a table.")
                     } else {
-                        "Ctrl+C"
+                        crate::i18n::keys("Ctrl+C")
                     };
                     copy = ui.add(b).on_hover_text(tip).clicked();
                     if table {

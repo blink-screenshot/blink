@@ -82,6 +82,21 @@ pub fn map_file(path: &Path) -> Option<&'static [u8]> {
     }
 }
 
+/// What a window needs on this system besides eframe's own options: nothing.
+pub fn window_setup(_options: &mut eframe::NativeOptions) {}
+
+/// A pin is placed once its window is there (`place_pin_window`).
+pub fn pin_window(_: &mut eframe::NativeOptions, _at: Option<(i32, i32)>, _size: eframe::egui::Vec2, _bar: f32) {}
+
+/// The HWND of an eframe window.
+pub fn window_id(cc: &eframe::CreationContext<'_>) -> Option<isize> {
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    match cc.window_handle().ok()?.as_raw() {
+        RawWindowHandle::Win32(w) => Some(w.hwnd.get()),
+        _ => None,
+    }
+}
+
 pub fn show_error(title: &str, msg: &str) {
     let t = wide(title);
     let m = wide(msg);

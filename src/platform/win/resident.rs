@@ -1054,21 +1054,6 @@ unsafe fn show_menu(hwnd: HWND, full: bool) -> Option<Action> {
     Action::from_id(cmd)
 }
 
-/// "Today 14:32", "Yesterday 09:05" or "2026-11-19 16:40".
-fn history_label(e: &crate::history::Entry) -> String {
-    let Some(time) = e.time() else { return String::new() };
-    let today = chrono::Local::now().date_naive();
-    let clock = time.format("%H:%M").to_string();
-    let when = if time.date_naive() == today {
-        tf("Today {0}", &[&clock])
-    } else if today.pred_opt() == Some(time.date_naive()) {
-        tf("Yesterday {0}", &[&clock])
-    } else {
-        time.format("%Y-%m-%d %H:%M").to_string()
-    };
-    format!("{when}\t{} \u{d7} {}", e.width, e.height)
-}
-
 /// The History submenu with a preview of every screenshot, and the entry ids in menu order.
 /// Windows makes a menu that is taller than the screen scroll.
 unsafe fn history_menu(parent: &PopupMenu) -> Option<(PopupMenu, Vec<u64>)> {
@@ -1084,7 +1069,7 @@ unsafe fn history_menu(parent: &PopupMenu) -> Option<(PopupMenu, Vec<u64>)> {
     for (i, e) in entries.iter().enumerate() {
         let bmp = crate::history::thumbnail(e.id)
             .map_or(std::ptr::null_mut(), |img| tray_icons::thumbnail(&img, w, h, parent.color));
-        sub.add_bitmap(HISTORY_BASE + i, bmp, &history_label(e));
+        sub.add_bitmap(HISTORY_BASE + i, bmp, &e.label());
         ids.push(e.id);
     }
     Some((sub, ids))

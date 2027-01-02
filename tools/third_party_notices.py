@@ -1,5 +1,5 @@
-"""Writes THIRD-PARTY-NOTICES.md: every Rust crate that ends up in the Windows build, its
-license, and the license or copyright text it ships, plus the assets that are not crates.
+"""Writes THIRD-PARTY-NOTICES.md: every Rust crate that ends up in a build of Blink
+(Windows, macOS or Linux), its license, and the license or copyright text it ships, plus the assets that are not crates.
 
     python tools/third_party_notices.py
 
@@ -14,7 +14,7 @@ import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 OUT = ROOT / "THIRD-PARTY-NOTICES.md"
-TARGET = "x86_64-pc-windows-msvc"
+TARGETS = ("x86_64-pc-windows-msvc", "aarch64-apple-darwin", "x86_64-apple-darwin", "x86_64-unknown-linux-gnu")
 
 # Long, standard license texts are included once instead of once per crate.
 SHARED = ("Apache-2.0", "MPL-2.0")
@@ -28,22 +28,26 @@ ASSETS = """\
   Source: https://github.com/jdecked/twemoji
 - **devices.css** (proportions of the device mockups, redrawn as vectors). Copyright (c) Yan Zhu,
   MIT license. Source: https://github.com/picturepan2/devices.css
+- **AppImage type2-runtime** (the start of `Blink-x86_64.AppImage`, which mounts and runs the
+  rest). Copyright (c) the AppImage team, MIT license; it includes musl (MIT), squashfuse
+  (BSD-2-Clause), libfuse (LGPL-2.1), zstd (BSD-3-Clause), zlib (Zlib) and mimalloc (MIT).
+  Source: https://github.com/AppImage/type2-runtime
 """
 
 
-def main() -> int:
+def linked(target: str) -> dict:
+    """The crates that are linked into the program for `target`, by id."""
     meta = json.loads(
         subprocess.check_output(
-            ["cargo", "metadata", "--format-version", "1", "--locked", "--filter-platform", TARGET],
+            ["cargo", "metadata", "--format-version", "1", "--locked", "--filter-platform", target],
             cwd=ROOT,
         )
     )
     pkgs = {p["id"]: p for p in meta["packages"]}
     nodes = {n["id"]: n for n in meta["resolve"]["nodes"]}
-    root = meta["resolve"]["root"]
 
-    # Only what is linked into the program: skip dev- and build-dependencies.
-    seen, todo = set(), [root]
+    # Only what ends up in the program: skip dev- and build-dependencies.
+    seen, todo = set(), [meta["resolve"]["root"]]
     while todo:
         cur = todo.pop()
         for dep in nodes[cur]["deps"]:
@@ -51,8 +55,14 @@ def main() -> int:
             if kinds & {None, "normal"} and dep["pkg"] not in seen:
                 seen.add(dep["pkg"])
                 todo.append(dep["pkg"])
+    return {i: pkgs[i] for i in seen}
 
-    crates = sorted((pkgs[i] for i in seen), key=lambda p: (p["name"], p["version"]))
+
+def main() -> int:
+    found = {}
+    for target in TARGETS:
+        found |= linked(target)
+    crates = sorted(found.values(), key=lambda p: (p["name"], p["version"]))
     out = [
         "# Third-party notices",
         "",

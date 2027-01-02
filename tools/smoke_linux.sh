@@ -1,0 +1,70 @@
+#!/usr/bin/env bash
+# Tries a built Blink for real on a virtual X11 screen: hotkey, overlay, clipboard, windows.
+#
+#     ./tools/smoke_linux.sh target/release/Blink [folder for pictures]
+#
+# Needs xvfb, openbox, dbus, xdotool, xclip and imagemagick.
+set -euo pipefail
+blink=$(realpath "$1")
+out=$(mkdir -p "${2:-target/smoke}" && realpath "${2:-target/smoke}")
+
+if [ -z "${BLINK_SMOKE_BUS:-}" ]; then
+    export BLINK_SMOKE_BUS=1
+    exec dbus-run-session -- "$0" "$blink" "$out"
+fi
+
+home=$(mktemp -d)
+export HOME=$home XDG_RUNTIME_DIR=$home/run DISPLAY=:97 LIBGL_ALWAYS_SOFTWARE=1 LC_ALL=C.UTF-8
+unset WAYLAND_DISPLAY XDG_CONFIG_HOME XDG_DATA_HOME XDG_CACHE_HOME
+mkdir -pm700 "$XDG_RUNTIME_DIR" "$HOME/.config/Blink"
+echo '{"after_capture_open_editor": false, "after_capture_copy": true}' > "$HOME/.config/Blink/config.json"
+
+Xvfb :97 -screen 0 1280x800x24 > "$out/xvfb.log" 2>&1 &
+pids=$!
+# shellcheck disable=SC2064
+trap 'kill $pids 2>/dev/null || true; rm -rf "$home"' EXIT
+wait_for() { # seconds, what, command...
+    local n=$(($1 * 10)) what=$2
+    shift 2
+    until "$@" > /dev/null 2>&1; do
+        n=$((n - 1))
+        if [ $n -le 0 ]; then
+            echo "FAILED: $what" >&2
+            import -window root "$out/failed.png" || true
+            cat "$out/blink.log" >&2 || true
+            exit 1
+        fi
+        sleep 0.1
+    done
+    echo "ok: $what"
+}
+wait_for 10 "screen" xdotool getdisplaygeometry
+openbox > "$out/openbox.log" 2>&1 &
+pids="$pids $!"
+xsetroot -solid '#336699'
+sleep 1
+
+"$blink" > "$out/blink.log" 2>&1 &
+pids="$pids $!"
+wait_for 20 "Blink runs" grep -q region "$HOME/.config/Blink/hotkey_status.json"
+xdotool mousemove 200 200 key shift+Print
+size() { [ "$(xclip -selection clipboard -t image/png -o 2>/dev/null | identify -format '%wx%h' - 2>/dev/null)" = "$1" ]; }
+wait_for 20 "hotkey: the whole screen on the clipboard" size 1280x800
+
+"$blink" --capture region
+sleep 3
+xdotool mousemove 300 300
+sleep 0.5
+import -window root "$out/overlay.png"
+xdotool mousemove 120 130 mousedown 1 mousemove 260 240 mousemove 420 330
+sleep 0.3
+xdotool mouseup 1
+wait_for 20 "overlay: a region on the clipboard" size 301x201
+
+"$blink" --settings > "$out/settings.log" 2>&1 &
+pids="$pids $!"
+wait_for 30 "settings window" xdotool search --name 'Blink.*[Ss]ettings'
+sleep 2
+import -window root "$out/settings.png"
+"$blink" --quit
+echo "All good."

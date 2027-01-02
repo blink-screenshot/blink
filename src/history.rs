@@ -10,6 +10,7 @@
 //!
 //! `<id>` is the capture time in milliseconds since 1970.
 
+use crate::i18n::tf;
 use crate::imageio::{self, Pointer};
 use image::RgbaImage;
 use serde::{Deserialize, Serialize};
@@ -59,6 +60,21 @@ impl Entry {
     /// When it was taken, in local time.
     pub fn time(&self) -> Option<chrono::DateTime<chrono::Local>> {
         chrono::DateTime::from_timestamp_millis(self.id as i64).map(|t| t.with_timezone(&chrono::Local))
+    }
+
+    /// "Today 14:32", "Yesterday 09:05" or "2026-11-19 16:40".
+    pub fn label(&self) -> String {
+        let Some(time) = self.time() else { return String::new() };
+        let today = chrono::Local::now().date_naive();
+        let clock = time.format("%H:%M").to_string();
+        let when = if time.date_naive() == today {
+            tf("Today {0}", &[&clock])
+        } else if today.pred_opt() == Some(time.date_naive()) {
+            tf("Yesterday {0}", &[&clock])
+        } else {
+            time.format("%Y-%m-%d %H:%M").to_string()
+        };
+        format!("{when}\t{} \u{d7} {}", self.width, self.height)
     }
 }
 

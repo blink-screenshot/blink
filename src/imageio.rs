@@ -128,18 +128,26 @@ pub fn read_capture_flat(path: &Path) -> std::io::Result<RgbaImage> {
     Ok(img)
 }
 
+/// Where hand-off files go: a folder only this user can read.
+fn temp_dir() -> PathBuf {
+    #[cfg(windows)]
+    return std::env::temp_dir();
+    #[cfg(not(windows))]
+    crate::platform::private_dir()
+}
+
 pub fn temp_raw_path() -> PathBuf {
     let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
-    std::env::temp_dir().join(format!("blink_{}_{nanos}.raw", std::process::id()))
+    temp_dir().join(format!("blink_{}_{nanos}.raw", std::process::id()))
 }
 
 /// Deletes screenshots that were handed to an editor that never read them (it crashed or
 /// was killed first). Only files older than a few minutes: a new editor may still be starting.
 pub fn remove_stale_raw_files() {
-    let Ok(dir) = std::fs::read_dir(std::env::temp_dir()) else { return };
+    let Ok(dir) = std::fs::read_dir(temp_dir()) else { return };
     for e in dir.flatten() {
         let name = e.file_name().to_string_lossy().into_owned();
-        if !(name.starts_with("blink_") && name.ends_with(".raw")) {
+        if !(name.starts_with("blink_") && (name.ends_with(".raw") || name.ends_with(".png"))) {
             continue;
         }
         let old = e
@@ -229,6 +237,14 @@ pub fn save_image(path: &Path, img: &RgbaImage, format: ImageFormat, jpg_quality
     w.flush().map_err(|e| e.to_string())
 }
 
+/// On Linux what was copied only exists as long as the app it came from: `platform` has its own
+/// way there.
+#[cfg(all(unix, not(target_os = "macos")))]
+pub use crate::platform::{
+    copy_extract as copy_extract_to_clipboard, copy_image as copy_to_clipboard, copy_text as copy_text_to_clipboard,
+};
+
+#[cfg(any(windows, target_os = "macos"))]
 pub fn copy_to_clipboard(img: &RgbaImage) -> Result<(), String> {
     let mut cb = arboard::Clipboard::new().map_err(|e| e.to_string())?;
     cb.set_image(arboard::ImageData {
@@ -239,6 +255,7 @@ pub fn copy_to_clipboard(img: &RgbaImage) -> Result<(), String> {
     .map_err(|e| e.to_string())
 }
 
+#[cfg(any(windows, target_os = "macos"))]
 pub fn copy_text_to_clipboard(text: &str) -> Result<(), String> {
     let mut cb = arboard::Clipboard::new().map_err(|e| e.to_string())?;
     cb.set_text(text).map_err(|e| e.to_string())
@@ -246,6 +263,7 @@ pub fn copy_text_to_clipboard(text: &str) -> Result<(), String> {
 
 /// Copies picked text; a table goes on the clipboard as HTML (Word, Outlook, Teams and Excel
 /// paste a real table) with the tab-separated text next to it for everything else.
+#[cfg(any(windows, target_os = "macos"))]
 pub fn copy_extract_to_clipboard(e: &crate::ocr::Extract) -> Result<(), String> {
     match &e.table {
         Some(table) => {
@@ -262,14 +280,29 @@ pub fn image_from_clipboard() -> Result<RgbaImage, String> {
         return RgbaImage::from_raw(data.width as u32, data.height as u32, data.bytes.into_owned())
             .ok_or_else(|| "Clipboard image has an unexpected size".to_string());
     }
-    // A copied image *file* (e.g. from Explorer) arrives as a path in text form.
+    // A copied image *file* (e.g. from Explorer) arrives as a path in text form, from other file managers
+    // as an address.
     if let Ok(text) = cb.get_text() {
-        let p = PathBuf::from(text.trim().trim_matches('"'));
+        let first = text.trim().lines().next().unwrap_or_default().trim_matches('"');
+        let p = first.strip_prefix("file://").map(unescape).unwrap_or_else(|| PathBuf::from(first));
         if p.is_file() {
             return load_image_file(&p);
         }
     }
     Err(t("The clipboard does not contain an image").into())
+}
+
+/// The path in a `file://` address: `%20` is a space.
+fn unescape(url: &str) -> PathBuf {
+    let mut out = Vec::new();
+    let b = url.as_bytes();
+    let mut i = 0;
+    while i < b.len() {
+        let hex = (b[i] == b'%').then(|| url.get(i + 1..i + 3)).flatten().and_then(|h| u8::from_str_radix(h, 16).ok());
+        out.push(hex.unwrap_or(b[i]));
+        i += if hex.is_some() { 3 } else { 1 };
+    }
+    PathBuf::from(String::from_utf8_lossy(&out).into_owned())
 }
 
 pub fn load_image_file(path: &Path) -> Result<RgbaImage, String> {
@@ -279,6 +312,12 @@ pub fn load_image_file(path: &Path) -> Result<RgbaImage, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn file_addresses_become_paths() {
+        assert_eq!(unescape("/home/me/My%20shot%C3%A9.png"), PathBuf::from("/home/me/My shot\u{e9}.png"));
+        assert_eq!(unescape("/a%zz"), PathBuf::from("/a%zz"));
+    }
 
     #[test]
     fn raw_roundtrip() {

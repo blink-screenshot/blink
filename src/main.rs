@@ -1,9 +1,9 @@
 #![cfg_attr(not(test), windows_subsystem = "windows")]
-#![cfg_attr(not(windows), allow(dead_code))]
 
 mod annot;
 mod capture_bar;
 mod changelog;
+#[cfg_attr(not(windows), allow(dead_code))]
 mod clip_ui;
 mod config;
 mod cutout;
@@ -13,6 +13,7 @@ mod frame;
 #[cfg(test)]
 mod golden;
 mod grid;
+#[cfg_attr(not(windows), allow(dead_code))]
 mod hdr;
 mod history;
 mod i18n;
@@ -23,20 +24,25 @@ mod i18n_nl;
 mod i18n_pt;
 mod i18n_tr;
 mod imageio;
+#[cfg_attr(not(windows), allow(dead_code))]
 mod line_icons;
 mod naming;
 mod ocr;
+#[cfg_attr(not(windows), allow(dead_code))]
 mod pin_bar;
 mod pin_ui;
 mod platform;
 mod qr;
+#[cfg_attr(not(windows), allow(dead_code))]
 mod rec;
 mod render;
+mod scroll;
 mod sensitive;
 mod settings_ui;
 mod stitch;
 mod table;
 mod theme;
+#[cfg_attr(not(windows), allow(dead_code))]
 mod toast_xml;
 mod update;
 mod update_ui;
@@ -50,6 +56,15 @@ fn main() {
     config::Config::load().apply_globals();
     let args: Vec<String> = std::env::args().skip(1).collect();
     let arg = |i: usize| args.get(i).map(String::as_str);
+
+    // The parts of Blink that run in processes of their own on macOS and Linux.
+    #[cfg(not(windows))]
+    if let Some(result) = platform::helper(&args) {
+        if let Err(e) = result {
+            platform::show_error("Blink", &e);
+        }
+        return;
+    }
 
     let result = match arg(0) {
         Some("--edit-raw") => match arg(1) {
