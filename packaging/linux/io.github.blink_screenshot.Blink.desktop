@@ -1,0 +1,46 @@
+[Desktop Entry]
+Type=Application
+Name=Blink
+GenericName=Screenshot tool
+GenericName[nl]=Schermafdrukken
+GenericName[de]=Bildschirmfotos
+GenericName[fr]=Captures d'écran
+GenericName[es]=Capturas de pantalla
+GenericName[pt_BR]=Capturas de tela
+GenericName[tr]=Ekran görüntüsü
+Comment=Take screenshots and annotate, redact and share them
+Comment[nl]=Maak schermafdrukken en teken, maskeer en deel ze
+Exec=blink %f
+Icon=io.github.blink_screenshot.Blink
+Terminal=false
+Categories=Graphics;Utility;
+Keywords=screenshot;screen capture;annotate;redact;ocr;snip;
+MimeType=image/png;image/jpeg;image/webp;image/bmp;image/gif;
+StartupNotify=false
+StartupWMClass=io.github.blink_screenshot.Blink
+Actions=region;screen;window;text;settings;
+
+[Desktop Action region]
+Name=Capture a region or window
+Name[nl]=Gebied of venster vastleggen
+Exec=blink --capture region
+
+[Desktop Action screen]
+Name=Capture this screen
+Name[nl]=Dit scherm vastleggen
+Exec=blink --capture screen
+
+[Desktop Action window]
+Name=Capture the active window
+Name[nl]=Actief venster vastleggen
+Exec=blink --capture window
+
+[Desktop Action text]
+Name=Copy text from the screen
+Name[nl]=Tekst van het scherm kopiëren
+Exec=blink --capture text
+
+[Desktop Action settings]
+Name=Settings
+Name[nl]=Instellingen
+Exec=blink --settings

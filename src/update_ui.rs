@@ -20,7 +20,8 @@ pub fn run() -> Result<(), String> {
     if let Ok(icon) = eframe::icon_data::from_png_bytes(include_bytes!("../assets/blink.png")) {
         viewport = viewport.with_icon(Arc::new(icon));
     }
-    let options = eframe::NativeOptions { viewport, centered: true, ..Default::default() };
+    let mut options = eframe::NativeOptions { viewport, centered: true, ..Default::default() };
+    crate::platform::window_setup(&mut options);
     eframe::run_native(
         "Blink update",
         options,
@@ -118,7 +119,7 @@ impl UpdateApp {
                 }
             }
         });
-        let total = release.asset.size;
+        let total = release.asset.as_ref().map_or(0, |a| a.size);
         self.state = State::Downloading { release, done: 0, total };
     }
 
@@ -221,12 +222,31 @@ fn primary(ui: &mut egui::Ui, text: &str) -> bool {
     ui.add(egui::Button::new(RichText::new(text).strong().color(theme::INK)).fill(ACCENT)).clicked()
 }
 
+fn later_or_skip(ui: &mut egui::Ui, rel: &Release) {
+    if ui.button(t("Later")).clicked() {
+        ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
+    }
+    if ui.button(t("Skip this version")).on_hover_text(t("No reminders for this version")).clicked() {
+        let mut c = Config::load();
+        c.skipped_version = rel.version.to_string();
+        c.save().ok();
+        ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
+    }
+}
+
 /// Whether this exe is the installed copy (an update replaces that one, not a portable exe).
+#[cfg(windows)]
 fn running_installed_copy() -> bool {
     match (crate::platform::install_dir(), std::env::current_exe()) {
         (Some(dir), Ok(exe)) => exe.parent().is_some_and(|p| p.eq(dir.as_path())),
         _ => false,
     }
+}
+
+/// Elsewhere an update replaces the copy that runs.
+#[cfg(not(windows))]
+fn running_installed_copy() -> bool {
+    true
 }
 
 impl eframe::App for UpdateApp {
@@ -282,6 +302,24 @@ impl eframe::App for UpdateApp {
                             });
                         ui.add_space(8.0);
                     }
+                    let Some(_) = &rel.asset else {
+                        // Installed by a package: that one is updated, not the program in it.
+                        ui.label(
+                            RichText::new(t(
+                                "Download the new version from the release page and install it like this one.",
+                            ))
+                            .color(pal().muted)
+                            .small(),
+                        );
+                        ui.add_space(12.0);
+                        ui.horizontal(|ui| {
+                            if primary(ui, t("Release page")) {
+                                ctx.open_url(egui::OpenUrl::new_tab(&rel.page));
+                            }
+                            later_or_skip(ui, rel);
+                        });
+                        return;
+                    };
                     ui.label(
                         RichText::new(t(
                             "Installing closes Blink, including open editor windows (save your work first), \
@@ -306,16 +344,7 @@ impl eframe::App for UpdateApp {
                             let r = rel.clone();
                             action = Some(Box::new(move |app: &mut Self| app.start_download(r)));
                         }
-                        if ui.button(t("Later")).clicked() {
-                            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
-                        }
-                        if ui.button(t("Skip this version")).on_hover_text(t("No reminders for this version")).clicked()
-                        {
-                            let mut c = Config::load();
-                            c.skipped_version = rel.version.to_string();
-                            c.save().ok();
-                            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
-                        }
+                        later_or_skip(ui, rel);
                         if !rel.page.is_empty() && ui.link(t("Release page")).clicked() {
                             ctx.open_url(egui::OpenUrl::new_tab(&rel.page));
                         }

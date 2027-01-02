@@ -23,7 +23,8 @@ pub fn run(page: Option<&str>) -> Result<(), String> {
     if let Ok(icon) = eframe::icon_data::from_png_bytes(include_bytes!("../assets/blink.png")) {
         viewport = viewport.with_icon(Arc::new(icon));
     }
-    let options = eframe::NativeOptions { viewport, centered: true, ..Default::default() };
+    let mut options = eframe::NativeOptions { viewport, centered: true, ..Default::default() };
+    platform::window_setup(&mut options);
     eframe::run_native(
         "Blink settings",
         options,
@@ -40,6 +41,7 @@ pub fn run(page: Option<&str>) -> Result<(), String> {
                 status: None,
                 hotkeys: HotkeyStatus::load(),
                 hotkeys_read: Instant::now(),
+                running: platform::resident_running(),
                 editing: None,
                 recording: None,
                 history_cleared: false,
@@ -143,6 +145,8 @@ struct SettingsApp {
     /// Per-hotkey registration results, written by the tray process.
     hotkeys: Option<HotkeyStatus>,
     hotkeys_read: Instant,
+    /// The tray process runs (looked up now and then, not in every frame).
+    running: bool,
     /// The hotkey whose keys are being changed.
     editing: Option<&'static str>,
     /// The hotkey that takes the next key press.
@@ -294,7 +298,13 @@ enum HotkeyAction {
     OpenWindowsSetting,
 }
 
-fn hotkey_status(ui: &mut egui::Ui, hk: Hotkey, saved: Option<Hotkey>, state: Option<HotkeyState>) -> HotkeyAction {
+fn hotkey_status(
+    ui: &mut egui::Ui,
+    hk: Hotkey,
+    saved: Option<Hotkey>,
+    state: Option<HotkeyState>,
+    running: bool,
+) -> HotkeyAction {
     let mut action = HotkeyAction::None;
     if saved != Some(hk) {
         ui.label(RichText::new(t("Checking...")).color(pal().muted));
@@ -304,7 +314,7 @@ fn hotkey_status(ui: &mut egui::Ui, hk: Hotkey, saved: Option<Hotkey>, state: Op
         ui.label(RichText::new(t("Off")).color(pal().muted));
         return action;
     }
-    if cfg!(windows) && !platform::resident_running() {
+    if !running {
         ui.label(RichText::new(t("Not active")).color(pal().muted))
             .on_hover_text(t("Blink is not running, so no hotkeys work. Start Blink at the top of this page."));
         return action;
@@ -326,11 +336,17 @@ fn hotkey_status(ui: &mut egui::Ui, hk: Hotkey, saved: Option<Hotkey>, state: Op
                 action = HotkeyAction::Override(false);
             }
         }
+        Some(HotkeyState::Unavailable) => {
+            status_label(ui, pal().warn, t("Not available")).on_hover_text(t(
+                "Your desktop gave Blink no such shortcut. You can add one in its keyboard settings, with a command such as: blink --capture region",
+            ));
+        }
         Some(HotkeyState::InUse) => {
             let windows = hk.vk == VK_SNAPSHOT && platform::print_screen_opens_snipping();
             let text = if windows { t("In use by Windows (Snipping Tool)") } else { t("In use by another app") };
             status_label(ui, pal().warn, text);
-            if ui
+            if platform::caps().force_hotkeys
+                && ui
                 .add(
                     egui::Button::new(RichText::new(t("Override")).strong().color(theme::INK))
                         .fill(theme::ACCENT)
@@ -386,6 +402,7 @@ impl eframe::App for SettingsApp {
         if self.hotkeys_read.elapsed() > Duration::from_millis(800) {
             self.hotkeys = HotkeyStatus::load();
             self.hotkeys_read = Instant::now();
+            self.running = platform::resident_running();
         }
         ctx.request_repaint_after(Duration::from_secs(1));
         self.record_keys(ctx);
@@ -430,7 +447,7 @@ impl eframe::App for SettingsApp {
                 crate::editor::brand_header(ui, &self.logo, "Blink", &format!("v{}", crate::update::CURRENT));
                 ui.add_space(12.0);
                 ui.spacing_mut().item_spacing.y = 4.0;
-                for page in Page::ALL {
+                for page in Page::ALL.into_iter().filter(|p| *p != Page::Recording || platform::caps().record) {
                     let on = self.page == page;
                     let icon = self.nav_icon(ctx, page, on);
                     if nav_item(ui, &icon, page.name(), on).clicked() {
@@ -550,11 +567,11 @@ impl SettingsApp {
             ui.end_row();
             ui.label(t("Theme"));
             ui.horizontal(|ui| {
-                for (th, name) in [(ThemeChoice::Dark, t("Dark")), (ThemeChoice::Light, t("Light")), (ThemeChoice::System, t("Like Windows"))]
+                for (th, name) in [(ThemeChoice::Dark, t("Dark")), (ThemeChoice::Light, t("Light")), (ThemeChoice::System, if cfg!(windows) { t("Like Windows") } else { t("Like the system") })]
                 {
                     ui.selectable_value(&mut self.cfg.theme, th, name);
                 }
-                info(ui, "theme", t("Dark or light windows for the editor, settings and update windows. \"Like Windows\" follows the app mode in the Windows color settings. The capture overlay always stays dark."));
+                info(ui, "theme", if cfg!(windows) { t("Dark or light windows for the editor, settings and update windows. \"Like Windows\" follows the app mode in the Windows color settings. The capture overlay always stays dark.") } else { t("Dark or light windows for the editor, settings and update windows. \"Like the system\" follows the choice in the settings of your system. The capture overlay always stays dark.") });
             });
             ui.end_row();
         });
@@ -613,14 +630,22 @@ impl SettingsApp {
         }
 
         section(ui, t("System"));
-        ui.checkbox(&mut c.start_with_windows, t("Start Blink when Windows starts"));
+        let start = if cfg!(windows) { t("Start Blink when Windows starts") } else { t("Start Blink when you log in") };
+        ui.checkbox(&mut c.start_with_windows, start);
         check(
             ui,
             &mut c.tray_click_captures,
             t("Click the tray icon to capture a region"),
-            Some(("trayclick", t("A left click on Blink's icon in the taskbar starts a capture; the right button opens the menu. Off: both open the menu."))),
+            Some((
+                "trayclick",
+                if cfg!(windows) {
+                    t("A left click on Blink's icon in the taskbar starts a capture; the right button opens the menu. Off: both open the menu.")
+                } else {
+                    t("A left click on the Blink icon starts a capture; the right button opens the menu. Off: both open the menu.")
+                },
+            )),
         );
-        if cfg!(windows) && !platform::resident_running() {
+        if !self.running {
             ui.add_space(6.0);
             ui.horizontal(|ui| {
                 ui.label(RichText::new(t("Blink is not running, so no hotkeys work.")).color(pal().warn));
@@ -635,7 +660,7 @@ impl SettingsApp {
 
     fn hotkeys_page(&mut self, ui: &mut egui::Ui) {
         section(ui, t("Hotkeys"));
-        if cfg!(windows) && !platform::resident_running() {
+        if !self.running {
             ui.horizontal(|ui| {
                 ui.label(RichText::new(t("Blink is not running, so no hotkeys work.")).color(pal().warn));
                 if ui.button(t("Start Blink")).clicked() {
@@ -648,7 +673,7 @@ impl SettingsApp {
         }
         let mut action: Option<(&'static str, HotkeyAction)> = None;
         egui::Grid::new("hk").num_columns(4).spacing([14.0, 10.0]).show(ui, |ui| {
-            for (id, name, _) in self.saved.hotkeys.list() {
+            for (id, name, _) in self.saved.hotkeys.available() {
                 ui.label(name);
                 let hk = *self.cfg.hotkeys.get_mut(id).expect("known hotkey");
                 let recording = self.recording == Some(id);
@@ -667,14 +692,18 @@ impl SettingsApp {
                 let open = self.editing == Some(id);
                 if ui
                     .selectable_label(open, t("More..."))
-                    .on_hover_text(t("Win key, Print Screen and other keys"))
+                    .on_hover_text(if cfg!(windows) {
+                        t("Win key, Print Screen and other keys")
+                    } else {
+                        t("Other keys")
+                    })
                     .clicked()
                 {
                     self.editing = if open { None } else { Some(id) };
                 }
                 let saved = self.saved.hotkeys.list().into_iter().find(|e| e.0 == id).map(|e| e.2);
                 let entry = self.hotkeys.as_ref().and_then(|s| s.get(id)).filter(|e| Some(e.hotkey) == saved);
-                let a = hotkey_status(ui, hk, saved, entry.map(|e| e.state));
+                let a = hotkey_status(ui, hk, saved, entry.map(|e| e.state), self.running);
                 if !matches!(a, HotkeyAction::None) {
                     action = Some((id, a));
                 }
@@ -683,10 +712,10 @@ impl SettingsApp {
                     ui.label("");
                     let hk = self.cfg.hotkeys.get_mut(id).expect("known hotkey");
                     ui.horizontal(|ui| {
-                        ui.checkbox(&mut hk.ctrl, "Ctrl");
-                        ui.checkbox(&mut hk.alt, "Alt");
+                        ui.checkbox(&mut hk.ctrl, crate::config::CTRL);
+                        ui.checkbox(&mut hk.alt, crate::config::ALT);
                         ui.checkbox(&mut hk.shift, "Shift");
-                        ui.checkbox(&mut hk.win, "Win");
+                        ui.checkbox(&mut hk.win, crate::config::WIN);
                         egui::ComboBox::from_id_salt(id)
                             .icon(crate::editor::combo_icon)
                             .width(120.0)
@@ -724,6 +753,18 @@ impl SettingsApp {
             _ => {}
         }
         ui.add_space(8.0);
+        if !cfg!(windows) {
+            note(ui, t("Click a combination and press the new keys. Keys that cannot be recorded are under More. Backspace while recording turns a hotkey off."));
+            note(
+                ui,
+                if platform::caps().windows {
+                    t("\"In use\" means another app or the system has the same combination. Turn it off there, or pick another one.")
+                } else {
+                    t("Your desktop manages these shortcuts: it may ask you to allow them, and you can change them in its settings.")
+                },
+            );
+            return;
+        }
         note(ui, t("Click a combination and press the new keys. Print Screen, Pause, Scroll Lock and the Win key cannot be recorded: choose those under More. Backspace while recording turns a hotkey off."));
         ui.horizontal(|ui| {
             note(ui, t("\"In use\" means another app (or Windows) registered the same combination first."));
@@ -751,7 +792,7 @@ impl SettingsApp {
                             hk.ctrl = modifiers.ctrl;
                             hk.alt = modifiers.alt;
                             hk.shift = modifiers.shift;
-                            hk.win = false;
+                            hk.win = modifiers.mac_cmd;
                         }
                         done = true;
                     }
@@ -778,22 +819,28 @@ impl SettingsApp {
             t("Adjust the selection before capturing"),
             Some(("adjust", t("The region you drag or the window you click stays on the screen, so you can drag its edges or move it before capturing; Enter or a click inside captures. Turn it on if you often need a second try. Holding Shift as you let go does the opposite, once."))),
         );
-        section(ui, t("Mouse pointer"));
-        check(
+        let caps = platform::caps();
+        if caps.pointer {
+            section(ui, t("Mouse pointer"));
+            check(
             ui,
             &mut c.capture_pointer,
             t("Include the mouse pointer"),
             Some(("pointer", t("Captures the mouse pointer too. In the editor it is a separate object you can move or delete. Not for captures from the tray menu or scrolling captures."))),
         );
-        section(ui, t("HDR screens"));
-        check(
+        }
+        if caps.hdr {
+            section(ui, t("HDR screens"));
+            check(
             ui,
             &mut c.hdr_screenshots,
             t("Tone map HDR screens (experimental)"),
             Some(("hdr", t("For screens with HDR on in Windows: bright parts of HDR games, videos and photos keep their detail instead of turning flat white. Screens without HDR are not affected. Experimental: turn it off if a screenshot looks wrong."))),
         );
-        section(ui, t("Scrolling capture"));
-        egui::Grid::new("scroll").num_columns(2).spacing([16.0, 8.0]).show(ui, |ui| {
+        }
+        if caps.scrolling {
+            section(ui, t("Scrolling capture"));
+            egui::Grid::new("scroll").num_columns(2).spacing([16.0, 8.0]).show(ui, |ui| {
             ui.label(t("Wait per scroll step"));
             ui.horizontal(|ui| {
                 ui.add(egui::DragValue::new(&mut c.scroll_delay_ms).range(30..=2000).suffix(" ms"));
@@ -807,13 +854,14 @@ impl SettingsApp {
             });
             ui.end_row();
         });
-        // Rough peak memory: about three full copies of the page while stitching and editing.
-        let mb = 1920.0 * c.scroll_max_height as f64 * 4.0 * 3.0 / 1_048_576.0;
-        if c.scroll_max_height > 30_000 {
-            ui.label(
+            // Rough peak memory: about three full copies of the page while stitching and editing.
+            let mb = 1920.0 * c.scroll_max_height as f64 * 4.0 * 3.0 / 1_048_576.0;
+            if c.scroll_max_height > 30_000 {
+                ui.label(
                 RichText::new(tf("A page this long can use about {0} MB of memory (1920 px wide). On a PC with 8 GB that may be too much.", &[&format!("{mb:.0}")]))
                     .color(pal().warn),
             );
+            }
         }
         section(ui, t("History"));
         egui::Grid::new("history").num_columns(2).spacing([16.0, 8.0]).show(ui, |ui| {
@@ -1142,7 +1190,7 @@ impl SettingsApp {
 
     fn about(&mut self, ui: &mut egui::Ui) {
         crate::editor::brand_header(ui, &self.logo, "Blink", &tf("Version {0}", &[&crate::update::CURRENT]));
-        note(ui, t("Lightweight screenshot tool with an annotation editor for Windows."));
+        note(ui, t("Lightweight screenshot tool with an annotation editor."));
         section(ui, t("Privacy"));
         note(ui, t("Blink works on your PC. Screenshots are never uploaded: they only leave your PC when you paste or share them yourself. The only network traffic is the daily update check with GitHub (Updates page), which you can turn off."));
         section(ui, t("License"));
@@ -1167,7 +1215,24 @@ impl SettingsApp {
                 ("chrono", "MIT OR Apache-2.0", "https://github.com/chronotope/chrono"),
                 ("dirs", "MIT OR Apache-2.0", "https://github.com/dirs-dev/dirs-rs"),
                 ("sha2", "MIT OR Apache-2.0", "https://github.com/RustCrypto/hashes"),
+                #[cfg(windows)]
                 ("windows-rs", "MIT OR Apache-2.0", "https://github.com/microsoft/windows-rs"),
+                #[cfg(not(windows))]
+                ("winit", "Apache-2.0", "https://github.com/rust-windowing/winit"),
+                #[cfg(not(windows))]
+                ("softbuffer", "MIT OR Apache-2.0", "https://github.com/rust-windowing/softbuffer"),
+                #[cfg(target_os = "linux")]
+                ("x11rb", "MIT OR Apache-2.0", "https://github.com/psychon/x11rb"),
+                #[cfg(target_os = "linux")]
+                ("wayland-rs", "MIT", "https://github.com/Smithay/wayland-rs"),
+                #[cfg(target_os = "linux")]
+                ("ashpd", "MIT", "https://github.com/bilelmoussaoui/ashpd"),
+                #[cfg(target_os = "linux")]
+                ("ksni", "Unlicense", "https://github.com/iovxw/ksni"),
+                #[cfg(target_os = "macos")]
+                ("objc2", "MIT", "https://github.com/madsmtm/objc2"),
+                #[cfg(target_os = "macos")]
+                ("tray-icon / global-hotkey", "MIT OR Apache-2.0", "https://github.com/tauri-apps/tray-icon"),
                 (
                     "Twemoji (emoji stamps)",
                     "CC-BY 4.0, (c) Twitter, Inc. and other contributors",
@@ -1220,7 +1285,7 @@ impl SettingsApp {
     }
 
     fn save(&mut self) -> Result<(), String> {
-        let all = self.cfg.hotkeys.list().map(|e| e.2);
+        let all: Vec<Hotkey> = self.cfg.hotkeys.available().into_iter().map(|e| e.2).collect();
         for (i, a) in all.iter().enumerate() {
             if a.is_enabled() && all[i + 1..].iter().any(|b| b.same_combo(a)) {
                 return Err(tf("{0} is assigned twice.", &[&a.label()]));

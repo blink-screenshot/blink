@@ -3,11 +3,11 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Blink | Free screenshot tool for Windows</title>
-<meta name="description" content="Blink is a free, open-source screenshot tool for Windows. Capture a region, window or whole scrolling page, annotate, blur what must stay private, and put it on a background or device mockup. Copies text and tables from the screen and records it to MP4 or GIF.">
+<title>Blink | Free screenshot tool for Windows, macOS and Linux</title>
+<meta name="description" content="Blink is a free, open-source screenshot tool for Windows, macOS and Linux. Capture a region, window or whole scrolling page, annotate, blur what must stay private, and put it on a background or device mockup. Copies text and tables from the screen.">
 <meta name="theme-color" content="#101114">
 <meta property="og:title" content="Blink | Screenshots that look finished">
-<meta property="og:description" content="Free, open-source screenshot tool for Windows: capture, annotate, redact and present, and record the screen to MP4 or GIF.">
+<meta property="og:description" content="Free, open-source screenshot tool for Windows, macOS and Linux: capture, annotate, redact and present.">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://blink-screenshot.github.io/blink/">
 <meta property="og:image" content="https://blink-screenshot.github.io/blink/img/promo.png">
@@ -21,9 +21,9 @@
   "@context": "https://schema.org",
   "@type": "SoftwareApplication",
   "name": "Blink",
-  "operatingSystem": "Windows 10, Windows 11",
+  "operatingSystem": "Windows 10, Windows 11, macOS 12, Linux",
   "applicationCategory": "MultimediaApplication",
-  "description": "Free, open-source screenshot tool for Windows with an annotation editor, real redaction, scrolling capture, backgrounds and device mockups, text recognition and screen recording to MP4 or GIF.",
+  "description": "Free, open-source screenshot tool for Windows, macOS and Linux with an annotation editor, real redaction, scrolling capture, backgrounds and device mockups and text recognition, and on Windows screen recording to MP4 or GIF.",
   "license": "https://www.gnu.org/licenses/gpl-3.0.html",
   "downloadUrl": "https://github.com/blink-screenshot/blink/releases/latest",
   "offers": { "@type": "Offer", "price": "0", "priceCurrency": "EUR" }
@@ -216,7 +216,7 @@
 
   /* downloads */
   .dl { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); }
-  @media (min-width: 900px) { .dl { grid-template-columns: 1.6fr 1fr 1fr; } }
+  @media (min-width: 900px) { .dl { grid-template-columns: 1.25fr 1fr 1fr; } }
   .dl .card { display: flex; flex-direction: column; gap: 10px; }
   .dl .card.main { border-color: var(--accent-dim); box-shadow: 0 30px 90px -40px rgba(255, 46, 147, .35); }
   .dl .card .os { display: flex; align-items: center; gap: 10px; }
@@ -257,7 +257,7 @@
   .support { display: flex; flex-wrap: wrap; gap: 12px; justify-content: center; margin-top: 26px; }
 
   /* hero download buttons: the label plus a small line with what you get */
-  .btn.tall { min-height: 58px; flex-direction: column; gap: 0; line-height: 1.2; padding: 8px 24px; }
+  .btn.tall { min-height: 58px; flex-direction: column; gap: 0; line-height: 1.2; text-align: center; padding: 8px 24px; }
   .btn.tall small { font-size: .78rem; font-weight: 500; opacity: .75; }
 
   /* overview: every main feature at a glance, each tile links to its section */
@@ -304,7 +304,7 @@
   .pattern .out { color: var(--muted); }
   .pattern .out::before { content: "\2192  "; color: var(--accent); }
 
-  /* download: two ways to get the Windows version */
+  /* download: two ways to get a version */
   .dl-choice { display: grid; gap: 10px; }
   .dl-choice .row2 { display: grid; gap: 10px; grid-template-columns: 1fr; }
   @media (min-width: 420px) { .dl-choice .row2 { grid-template-columns: 1fr 1fr; } }
@@ -341,14 +341,15 @@
   <section class="hero" id="top">
     <div class="wrap">
       <div class="hero-copy">
-        <p class="eyebrow">Free and open-source screenshot tool for Windows</p>
+        <p class="eyebrow">Free and open-source screenshot tool for Windows, macOS and Linux</p>
         <h1>Screenshots that look <span class="hl">finished</span> the moment you take them.</h1>
-        <p class="lead">Capture a region, a window or a whole scrolling page. Mark it up, let Blink find and hide what is private, and put it on a background or a device. Copy text and tables straight off the screen, or record it as MP4 or GIF. One small, native app that starts with Windows and stays out of your way.</p>
+        <p class="lead">Capture a region, a window or a whole scrolling page. Mark it up, let Blink find and hide what is private, and put it on a background or a device. Copy text and tables straight off the screen. One small, native app that stays out of your way.</p>
         <div class="cta-row">
-          <a class="btn primary tall" href="https://github.com/blink-screenshot/blink/releases/latest/download/Blink-Setup.exe">Download for Windows<small>Installer, 3 MB, updates itself</small></a>
-          <a class="btn tall" href="https://github.com/blink-screenshot/blink/releases/latest/download/Blink-portable.exe">Portable version<small>One .exe, 9 MB, no install</small></a>
+          <a class="btn primary tall" data-os="windows" href="https://github.com/blink-screenshot/blink/releases/latest/download/Blink-Setup.exe">Download for Windows<small>Windows 10 and 11, 4 MB</small></a>
+          <a class="btn tall" data-os="mac" href="https://github.com/blink-screenshot/blink/releases/latest/download/Blink-macOS.dmg">Download for macOS<small>macOS 12 and newer, 13 MB</small></a>
+          <a class="btn tall" data-os="linux" href="#download">Download for Linux<small>.deb or .tar.gz, 6 MB</small></a>
         </div>
-        <p class="fine">Free, open source (GPL-3.0), <a href="https://github.com/blink-screenshot/blink">source on GitHub</a>. No account, no ads, no telemetry. Windows 10 and 11, 64-bit. <a href="#download">Which one do I need?</a></p>
+        <p class="fine">Free, open source (GPL-3.0), <a href="https://github.com/blink-screenshot/blink">source on GitHub</a>. No account, no ads, no telemetry. <a href="#download">More downloads and how to install</a></p>
       </div>
       <figure class="hero-shot">
         <div class="window">
@@ -365,7 +366,7 @@
         <li><span><b>Finds private info</b> and hides it for real</span></li>
         <li><span><b>17 backgrounds</b> and <b>18 device frames</b></span></li>
         <li><span><b>Copy text and tables</b> from the screen, offline</span></li>
-        <li><span><b>Screen recording</b> to MP4 or GIF</span></li>
+        <li><span><b>Screen recording</b> to MP4 or GIF, on Windows</span></li>
       </ul>
     </div>
   </div>
@@ -480,7 +481,7 @@
                 <tr><td>Repeat last capture</td><td>Your choice</td></tr>
               </tbody>
             </table>
-            <p style="margin-top:14px">Every hotkey can be changed.</p>
+            <p style="margin-top:14px">Every hotkey can be changed. On a Mac they start with <kbd>Cmd</kbd> + <kbd>Shift</kbd>: <kbd>2</kbd> for a region or window, <kbd>1</kbd> for the screen, <kbd>7</kbd> for the active window, <kbd>8</kbd> for scrolling, <kbd>9</kbd> for text and <kbd>0</kbd> for the menu. The Override button and recording are Windows only.</p>
           </div>
         </div>
       </div>
@@ -574,10 +575,10 @@
       <div class="row flip">
         <div class="copy">
           <h3>Read on your PC. Never in the cloud.</h3>
-          <p>Text recognition uses the OCR engine that is built into Windows 10 and 11. It runs on your own PC and works without an internet connection. Blink does not send your screenshot, the text it reads or what it finds to any server: no cloud OCR, no AI service, nothing stored somewhere else.</p>
+          <p>Text recognition uses the engine your system already has: the one built into Windows, Vision on macOS, or Tesseract on Linux. It runs on your own computer and works without an internet connection. Blink does not send your screenshot, the text it reads or what it finds to any server: no cloud OCR, no AI service, nothing stored somewhere else.</p>
           <ul class="ticks">
             <li>Works offline, also on a plane or behind a strict company firewall</li>
-            <li>No download and no account: Windows already has the engine</li>
+            <li>No account, and on Windows and macOS nothing to download</li>
             <li>The same engine powers <b>copy text from the screen</b> and selecting text in the editor</li>
             <li>The code is open source, so anyone can check this</li>
           </ul>
@@ -652,7 +653,7 @@
             <li><b>Click a line</b> to copy it, <kbd>Ctrl</kbd> + click for its whole paragraph, or <b>drag</b> over a region</li>
             <li><b>Tables stay tables.</b> Paste into Excel and every value lands in its own cell; Word, Outlook and Teams make a real table of it. The label says when Blink found one.</li>
             <li>In the editor, select text in a screenshot like in a document (<kbd>X</kbd>), and copy or hide it</li>
-            <li>Read on your PC by the OCR engine built into Windows: offline, nothing to download, nothing sent anywhere</li>
+            <li>Read on your own computer: offline, nothing sent anywhere</li>
           </ul>
         </div>
         <figure>
@@ -696,7 +697,7 @@
   <section class="block alt" id="record">
     <div class="wrap">
       <div class="head">
-        <p class="eyebrow">Record</p>
+        <p class="eyebrow">Record, on Windows</p>
         <h2>When a screenshot is not enough, record it.</h2>
         <p class="lead">Press <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>Print Screen</kbd>, or <kbd>R</kbd> in the capture overlay, and pick a region, a window or a screen. After a 3-2-1 countdown a small bar next to the area shows the time, with pause, stop and discard. Stop with the same hotkey and you have an MP4 or a GIF.</p>
       </div>
@@ -729,7 +730,7 @@
         </div>
         <div class="card">
           <h3>What it does not do (yet)</h3>
-          <p>No sound, one monitor at a time, and a window is recorded as the area it had when you started. Blink uses the video encoder that is part of Windows, so the download hardly grew; Windows N editions need the Media Feature Pack.</p>
+          <p>Recording works on Windows only. No sound, one monitor at a time, and a window is recorded as the area it had when you started. Blink uses the video encoder that is part of Windows, so the download hardly grew; Windows N editions need the Media Feature Pack.</p>
         </div>
       </div>
     </div>
@@ -778,20 +779,20 @@
       <div class="head">
         <p class="eyebrow">Built in Rust</p>
         <h2>Light when idle. Quick when you need it.</h2>
-        <p class="lead">Blink is written in Rust and compiles to native Windows code: no Electron, no browser engine, no runtime to install. The installer is about 3 MB; the whole app is one exe of about 9 MB.</p>
+        <p class="lead">Blink is written in Rust and compiles to native code for each system: no Electron, no browser engine, no runtime to install. The Windows installer is about 4 MB; the whole app is one exe of about 11 MB.</p>
       </div>
       <div class="grid">
         <div class="card">
           <h3>Tiny always-on part</h3>
-          <p>The tray app, hotkeys, capture and overlay are plain Win32 with no UI framework. The editor starts as its own process only when you need it, so an editor crash never takes the tray with it.</p>
+          <p>The tray app, the hotkeys and the capture overlay talk straight to the system, without a browser or a heavy UI framework. The editor starts as its own process only when you need it, so an editor crash never takes the tray with it.</p>
         </div>
         <div class="card">
           <h3>Installs without admin rights</h3>
-          <p>Per-user install, nothing machine-wide. There is also a <a href="#download">portable exe</a> that runs without installing. Start with Windows is optional.</p>
+          <p>Per-user install, nothing machine-wide. On Windows there is also a <a href="#download">portable exe</a>, on Linux a .tar.gz with just the program: both run without installing. Starting when you log in is optional.</p>
         </div>
         <div class="card">
           <h3>Your language, your theme</h3>
-          <p>Blink speaks English, Dutch, German, French, Spanish, Portuguese and Turkish and comes in a dark and a light theme, or follows the Windows setting.</p>
+          <p>Blink speaks English, Dutch, German, French, Spanish, Portuguese and Turkish and comes in a dark and a light theme, or follows your system.</p>
         </div>
         <div class="card">
           <h3>Native and memory-safe</h3>
@@ -829,7 +830,7 @@
           <tbody>
             <tr><th scope="row">Price</th><td class="blink"><span class="y">Free</span></td><td>Free, built in</td><td>Free</td><td>Free</td><td>Free</td><td>$39 per year</td></tr>
             <tr><th scope="row">Open source</th><td class="blink"><span class="y">GPL-3.0</span></td><td><span class="n">No</span></td><td><span class="y">GPL-3.0</span></td><td><span class="y">GPL-3.0</span></td><td><span class="y">GPL-3.0</span></td><td><span class="n">No</span></td></tr>
-            <tr><th scope="row">Platforms</th><td class="blink">Windows</td><td>Windows</td><td>Windows</td><td>Windows</td><td>Windows, macOS, Linux</td><td>Windows, macOS</td></tr>
+            <tr><th scope="row">Platforms</th><td class="blink">Windows, macOS, Linux</td><td>Windows</td><td>Windows</td><td>Windows</td><td>Windows, macOS, Linux</td><td>Windows, macOS</td></tr>
             <tr><th scope="row">Window capture that snaps to the app</th><td class="blink"><span class="y">Yes</span></td><td><span class="y">Yes</span></td><td><span class="y">Yes</span></td><td><span class="y">Yes</span></td><td><span class="p">Partly</span></td><td><span class="y">Yes</span></td></tr>
             <tr><th scope="row">Scrolling capture</th><td class="blink"><span class="y">Yes</span></td><td><span class="n">No</span></td><td><span class="p">Limited</span><small>Internet Explorer only</small></td><td><span class="y">Yes</span></td><td><span class="n">No</span></td><td><span class="y">Yes</span></td></tr>
             <tr><th scope="row">Arrows, shapes, text, highlighter</th><td class="blink"><span class="y">Yes</span></td><td><span class="y">Yes</span></td><td><span class="y">Yes</span></td><td><span class="y">Yes</span></td><td><span class="y">Yes</span></td><td><span class="y">Yes</span></td></tr>
@@ -839,8 +840,8 @@
             <tr><th scope="row">Blur and pixelate</th><td class="blink"><span class="y">Yes</span></td><td><span class="n">No</span><small>text redaction via OCR</small></td><td><span class="y">Yes</span></td><td><span class="y">Yes</span></td><td><span class="y">Yes</span></td><td><span class="y">Yes</span></td></tr>
             <tr><th scope="row">Background, padding, rounded corners, shadow</th><td class="blink"><span class="y">Yes</span><small>17 presets</small></td><td><span class="n">No</span></td><td><span class="n">No</span></td><td><span class="y">Yes</span><small>since 2026</small></td><td><span class="n">No</span></td><td><span class="n">No</span></td></tr>
             <tr><th scope="row">Device mockups</th><td class="blink"><span class="y">Yes</span><small>18 frames</small></td><td><span class="n">No</span></td><td><span class="n">No</span></td><td><span class="n">No</span></td><td><span class="n">No</span></td><td><span class="n">No</span></td></tr>
-            <tr><th scope="row">Text recognition (OCR)</th><td class="blink"><span class="y">Yes</span><small>offline, built into Windows</small></td><td><span class="y">Yes</span></td><td><span class="y">Yes</span></td><td><span class="y">Yes</span></td><td><span class="n">No</span></td><td><span class="y">Yes</span></td></tr>
-            <tr><th scope="row">Screen recording / GIF</th><td class="blink"><span class="y">Yes</span><small>MP4 and GIF, no sound</small></td><td><span class="y">Yes</span></td><td><span class="n">No</span></td><td><span class="y">Yes</span></td><td><span class="n">No</span></td><td><span class="y">Yes</span></td></tr>
+            <tr><th scope="row">Text recognition (OCR)</th><td class="blink"><span class="y">Yes</span><small>offline</small></td><td><span class="y">Yes</span></td><td><span class="y">Yes</span></td><td><span class="y">Yes</span></td><td><span class="n">No</span></td><td><span class="y">Yes</span></td></tr>
+            <tr><th scope="row">Screen recording / GIF</th><td class="blink"><span class="y">Yes</span><small>Windows only, no sound</small></td><td><span class="y">Yes</span></td><td><span class="n">No</span></td><td><span class="y">Yes</span></td><td><span class="n">No</span></td><td><span class="y">Yes</span></td></tr>
             <tr><th scope="row">Upload to the cloud</th><td class="blink"><span class="n">No</span><small>by design</small></td><td><span class="n">No</span></td><td><span class="p">Plugins</span></td><td><span class="y">Many services</span></td><td><span class="n">No</span></td><td><span class="y">Yes</span></td></tr>
           </tbody>
         </table>
@@ -851,7 +852,7 @@
       <div class="grid honest">
         <div class="card">
           <h3>Pick Blink if</h3>
-          <p>you want screenshots that are ready to share: annotated, safely redacted, and on a background or device, without a second app. And you want a tool that stays small: it records the screen to MP4 or GIF too, but does not try to do everything.</p>
+          <p>you want screenshots that are ready to share: annotated, safely redacted, and on a background or device, without a second app. And you want a tool that stays small: it does not try to do everything.</p>
         </div>
         <div class="card">
           <h3>Pick ShareX if</h3>
@@ -859,7 +860,7 @@
         </div>
         <div class="card">
           <h3>Pick Flameshot or Snagit if</h3>
-          <p>you also work on macOS or Linux (Flameshot is free on all three), or you need a commercial tool with video and support (Snagit).</p>
+          <p>you use Linux and want a tool that has proven itself there for years (Flameshot), or you need a commercial tool with video and support (Snagit).</p>
         </div>
       </div>
     </div>
@@ -878,14 +879,14 @@
           <div class="os">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M3 5.5 10.5 4.5v7H3zM11.5 4.4 21 3v8.5h-9.5zM3 12.5h7.5v7L3 18.5zM11.5 12.5H21V21l-9.5-1.4z"/></svg>
             <h3>Windows</h3>
-            <span class="badge ok">Available</span>
+            <span class="badge ok">10 and 11</span>
           </div>
           <p>Windows 10 and 11, 64-bit. No admin rights needed.</p>
           <span class="spacer"></span>
           <div class="dl-choice">
             <div class="row2">
-              <a class="btn primary tall" href="https://github.com/blink-screenshot/blink/releases/latest/download/Blink-Setup.exe">Installer<small>3 MB, recommended</small></a>
-              <a class="btn tall" href="https://github.com/blink-screenshot/blink/releases/latest/download/Blink-portable.exe">Portable .exe<small>9 MB, no install</small></a>
+              <a class="btn primary tall" href="https://github.com/blink-screenshot/blink/releases/latest/download/Blink-Setup.exe">Installer<small>4 MB, recommended</small></a>
+              <a class="btn tall" href="https://github.com/blink-screenshot/blink/releases/latest/download/Blink-portable.exe">Portable .exe<small>11 MB, no install</small></a>
             </div>
             <ul class="diff">
               <li><b>Installer</b>, for most people: installs for your user only, starts with Windows (you can switch that off), updates itself with one click.</li>
@@ -902,23 +903,36 @@
           <div class="os">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M16.4 12.6c0-2.5 2-3.6 2.1-3.7-1.2-1.7-3-1.9-3.6-2-1.5-.2-3 .9-3.8.9s-2-.9-3.3-.9c-1.7 0-3.3 1-4.2 2.5-1.8 3.1-.5 7.7 1.3 10.2.9 1.2 1.9 2.6 3.2 2.6s1.8-.8 3.3-.8 2 .8 3.3.8c1.4 0 2.3-1.3 3.1-2.5 1-1.4 1.4-2.8 1.4-2.9-.1 0-2.8-1.1-2.8-4.2zM13.9 5.2c.7-.9 1.2-2 1.1-3.2-1 0-2.3.7-3 1.6-.7.8-1.2 2-1.1 3.1 1.2.1 2.3-.6 3-1.5z"/></svg>
             <h3>macOS</h3>
-            <span class="badge">Not yet</span>
+            <span class="badge ok">New</span>
           </div>
-          <p>The capture part of Blink is written directly against Windows. A macOS version needs its own capture, hotkey and tray code, and is on the roadmap.</p>
+          <p>macOS 12 and newer, for Apple silicon and Intel.</p>
+          <a class="btn primary tall" href="https://github.com/blink-screenshot/blink/releases/latest/download/Blink-macOS.dmg">Disk image<small>13 MB</small></a>
+          <ul class="diff">
+            <li><b>Install</b>: open it and drag Blink to Applications.</li>
+            <li><b>First start</b>: Blink is not notarized by Apple, so macOS stops it. Choose <i>Open Anyway</i> in <i>System Settings, Privacy &amp; Security</i>.</li>
+            <li><b>Then</b> press <kbd>Cmd</kbd> + <kbd>Shift</kbd> + <kbd>2</kbd> and allow screen recording, which macOS asks for every screenshot app.</li>
+          </ul>
           <span class="spacer"></span>
-          <a class="btn" href="https://github.com/blink-screenshot/blink/blob/main/docs/PLATFORMS.md">Read the plan</a>
-          <div class="links"><a href="https://github.com/blink-screenshot/blink">Watch the repository to hear when it lands</a></div>
+          <div class="links"><a href="https://github.com/blink-screenshot/blink/blob/main/docs/PLATFORMS.md">What is different on a Mac</a></div>
         </div>
         <div class="card">
           <div class="os">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 2c-2.2 0-3.6 1.9-3.6 4.6 0 1.4.3 2.3-.6 3.6-1 1.5-2.8 3.6-2.8 6.2 0 .7.1 1.3.4 1.8-.6.3-1.4.7-1.4 1.4 0 1 1.6 1.2 3 1.7 1 .3 1.8.7 2.6.7.9 0 1.5-.5 1.9-.9h1c.4.4 1 .9 1.9.9.8 0 1.6-.4 2.6-.7 1.4-.5 3-.7 3-1.7 0-.7-.8-1.1-1.4-1.4.3-.5.4-1.1.4-1.8 0-2.6-1.8-4.7-2.8-6.2-.9-1.3-.6-2.2-.6-3.6C15.6 3.9 14.2 2 12 2zm-1.5 4c.4 0 .7.5.7 1.1 0 .6-.3 1.1-.7 1.1s-.7-.5-.7-1.1c0-.6.3-1.1.7-1.1zm3 0c.4 0 .7.5.7 1.1 0 .6-.3 1.1-.7 1.1s-.7-.5-.7-1.1c0-.6.3-1.1.7-1.1zM12 9.3c.9 0 2 .6 2 .9s-1.1 1-2 1-2-.7-2-1 1.1-.9 2-.9z"/></svg>
             <h3>Linux</h3>
-            <span class="badge">Not yet</span>
+            <span class="badge ok">New</span>
           </div>
-          <p>The editor already runs on Linux; capturing, hotkeys and the tray do not. X11 is the first target. Wayland limits what any screenshot tool can do, so it comes after.</p>
+          <p>64-bit, from Ubuntu 22.04, Debian 12 or Fedora 36. 6 to 8 MB.</p>
+          <div class="dl-choice"><div class="row2">
+            <a class="btn primary tall" href="https://github.com/blink-screenshot/blink/releases/latest/download/Blink-amd64.deb">.deb<small>Debian, Ubuntu</small></a>
+            <a class="btn tall" href="https://github.com/blink-screenshot/blink/releases/latest/download/Blink-linux-x86_64.tar.gz">.tar.gz<small>All others</small></a>
+          </div></div>
+          <ul class="diff">
+            <li><b>.deb</b>: <code>sudo apt install ./Blink-amd64.deb</code></li>
+            <li><b>.tar.gz</b>: unpack it and run <code>blink</code>. It adds itself to your app menu and updates itself.</li>
+            <li><b>On Wayland</b> no app can see or scroll other windows, so Blink captures regions and screens there.</li>
+          </ul>
           <span class="spacer"></span>
-          <a class="btn" href="https://github.com/blink-screenshot/blink/blob/main/docs/PLATFORMS.md">Read the plan</a>
-          <div class="links"><a href="https://github.com/blink-screenshot/blink/blob/main/CONTRIBUTING.md">Help build it</a></div>
+          <div class="links"><a href="https://github.com/blink-screenshot/blink/blob/main/docs/PLATFORMS.md">What is different on Linux</a></div>
         </div>
       </div>
     </div>
@@ -937,11 +951,11 @@
         <p>Yes. Blink is open source under the GNU General Public License v3.0. There is no paid version, no trial and no feature held back. If it saves you time, you can support it with a small donation, but you do not have to.</p>
       </details>
       <details>
-        <summary>Windows says the publisher is unknown. Is that safe?</summary>
-        <p>The installer is not code-signed yet, so Windows SmartScreen warns about it the first time. Choose <i>More info</i>, then <i>Run anyway</i>. Every release is built in public by GitHub Actions from the source code in the repository, and GitHub lists the SHA-256 checksum of each file, so you can check exactly what you downloaded. Signing is on its way, see the <a href="code-signing.html">code signing policy</a>.</p>
+        <summary>Windows or macOS warns me about Blink. Is that safe?</summary>
+        <p>Blink is not code-signed yet. Windows SmartScreen warns about the installer the first time: choose <i>More info</i>, then <i>Run anyway</i>. macOS refuses to open the app the first time: go to <i>System Settings, Privacy &amp; Security</i> and choose <i>Open Anyway</i>. As long as there is no Apple certificate, macOS also asks for its permissions again after an update. Every release is built in public by GitHub Actions from the source code in the repository, and GitHub lists the SHA-256 checksum of each file, so you can check exactly what you downloaded. Signing for Windows is on its way, see the <a href="code-signing.html">code signing policy</a>.</p>
       </details>
       <details>
-        <summary>Installer or portable: which one should I take?</summary>
+        <summary>Installer or portable on Windows: which one should I take?</summary>
         <p>The installer, unless you cannot or do not want to install software. It installs for your user only (no admin rights), starts Blink with Windows and installs updates with one click. The portable .exe runs from any folder without installing; it can start with Windows too if you turn that on in Settings. It checks for updates as well, but installing one puts the regular version on your PC. Both keep their settings in <code>%APPDATA%\Blink</code>, so the portable version is not made to run from a USB stick on other PCs.</p>
       </details>
       <details>
@@ -950,11 +964,11 @@
       </details>
       <details>
         <summary>Where is the text in my screenshots read?</summary>
-        <p>On your own PC. Copying text and <i>Find private info</i> use the OCR engine built into Windows, which works offline. Blink sends no image and no text to any server or AI service for it.</p>
+        <p>On your own computer. Copying text and <i>Find private info</i> use the engine built into Windows, Vision on macOS, or Tesseract on Linux. All three work offline. Blink sends no image and no text to any server or AI service for it.</p>
       </details>
       <details>
         <summary>Does screen recording record sound?</summary>
-        <p>Not yet. Recording makes a video without sound, of one monitor at a time. That covers how-tos, bug reports and short demos; if you need a voice-over, a tool like ShareX or OBS fits better for now.</p>
+        <p>Not yet. Recording, which works on Windows only, makes a video without sound, of one monitor at a time. That covers how-tos, bug reports and short demos; if you need a voice-over, a tool like ShareX or OBS fits better for now.</p>
       </details>
       <details>
         <summary>Will a recording show what I type?</summary>
@@ -966,11 +980,11 @@
       </details>
       <details>
         <summary>What are the limits of scrolling capture?</summary>
-        <p>It starts where you are on the page and scrolls down from there, so scroll to the top first if you want the whole page. It scrolls with simulated mouse wheel steps and stitches the frames together. It works in browsers, editors, chat apps and File Explorer. It can fail on content that changes while it scrolls, such as video, animations, or lazy-loaded content that shifts. In that case Blink stops and gives you what it captured so far.</p>
+        <p>It starts where you are on the page and scrolls down from there, so scroll to the top first if you want the whole page. It scrolls with simulated mouse wheel steps and stitches the frames together. It works in browsers, editors, chat apps and file managers, on Windows, macOS and Linux with X11. It can fail on content that changes while it scrolls, such as video, animations, or lazy-loaded content that shifts. In that case Blink stops and gives you what it captured so far.</p>
       </details>
       <details>
-        <summary>Is there a macOS or Linux version?</summary>
-        <p>Not yet. Blink runs on Windows 10 and 11 (64-bit). The editor is portable, but capturing, hotkeys and the tray icon are written for Windows. <a href="https://github.com/blink-screenshot/blink/blob/main/docs/PLATFORMS.md">The plan for macOS and Linux</a> explains what a port needs.</p>
+        <summary>Is Blink the same on macOS and Linux?</summary>
+        <p>Almost. Capturing, copying text, the editor, hiding private info, backgrounds, mockups, pins and history work on all three. Screen recording, capturing one pane inside a window and dragging a screenshot out of the editor are Windows only. On Linux with Wayland, apps cannot see other windows, so snapping to windows and scrolling capture do not work there. These versions are new: if something does not work on your computer, <a href="https://github.com/blink-screenshot/blink/issues/new/choose">please say so</a>. <a href="https://github.com/blink-screenshot/blink/blob/main/docs/PLATFORMS.md">The full list of differences</a> is on GitHub.</p>
       </details>
       <details>
         <summary>What happens to my settings if I uninstall?</summary>
@@ -990,7 +1004,7 @@
       <h2 style="margin-top:12px">Free to use. Kept alive by people who use it.</h2>
       <p class="lead" style="margin:16px auto 0">Blink is made in spare time. A star on GitHub helps others find it; a coffee pays for the time it takes to keep it working.</p>
       <div class="support">
-        <a class="btn primary" href="https://github.com/blink-screenshot/blink/releases/latest/download/Blink-Setup.exe">Download for Windows</a>
+        <a class="btn primary" href="#download">Download Blink</a>
         <a class="btn" href="https://github.com/blink-screenshot/blink">Star on GitHub</a>
         <a class="btn" data-donate href="https://ko-fi.com/blinkscreenshot">Buy me a coffee</a>
         <a class="btn" data-donate href="https://github.com/sponsors/YOUR-GITHUB-NAME">Sponsor on GitHub</a>
@@ -1017,6 +1031,17 @@
   <button type="button" aria-label="Close">&times;</button>
 </dialog>
 <script>
+  // The main download button is the one for the visitor's own system.
+  (function () {
+    var ua = navigator.userAgent;
+    var os = /Android|iPhone|iPad/.test(ua) ? "" : /Mac OS X/.test(ua) ? "mac" : /Linux/.test(ua) ? "linux" : "";
+    var mine = os && document.querySelector('.hero [data-os="' + os + '"]');
+    if (!mine) return;
+    document.querySelector(".hero .btn.primary").classList.remove("primary");
+    mine.classList.add("primary");
+    mine.parentNode.prepend(mine);
+  })();
+
   // Screenshots open larger in a lightbox: click, Enter or Space; Esc, a click or the button closes it.
   (function () {
     var box = document.querySelector("dialog.lightbox");

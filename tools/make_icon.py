@@ -11,6 +11,8 @@ Writes to assets/:
   blink-tray.ico      the tray glyph at 16..48 px (embedded as icon resource 2, see build.rs)
   alt/mini-eye-tile/  option kept for later: the small logo WITH a tile (one big eye on the tile)
 
+  packaging/mac/Blink.icns   the logo on the grid of macOS icons: the tile with room around it
+
 Colors (src/theme.rs): hot pink #FF2E93 tile, ink #101114 eyes, white corner marks.
 
 Optical sizes: below 56 px the viewfinder corners are drawn with a heavier stroke that sits on
@@ -186,6 +188,22 @@ def write_ico(path, frames):
         f.write(head + entries + data)
 
 
+def write_icns(path):
+    """The icon of the Mac app. Apple's grid has a tile of 824 in a square of 1024."""
+    body = logo_svg(256).split(">", 1)[1].rsplit("</svg>", 1)[0]
+    svg = (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">'
+           f'<g transform="translate(100 100) scale({824 / 256})">{body}</g></svg>')
+    kinds = [("ic11", 32), ("ic12", 64), ("ic07", 128), ("ic13", 256), ("ic08", 256), ("ic14", 512), ("ic09", 512),
+             ("ic10", 1024)]
+    parts = b""
+    for kind, size in kinds:
+        blob = png(svg, size)
+        parts += kind.encode() + struct.pack(">I", len(blob) + 8) + blob
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "wb") as f:
+        f.write(b"icns" + struct.pack(">I", len(parts) + 8) + parts)
+
+
 def write(path, text):
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, "w", encoding="utf-8") as f:
@@ -201,6 +219,8 @@ def main():
 
     write(os.path.join(ASSETS, "blink-tray.svg"), glyph_svg(32))
     write_ico(os.path.join(ASSETS, "blink-tray.ico"), [(s, png(glyph_svg(s), s)) for s in TRAY_SIZES])
+
+    write_icns(os.path.join(ASSETS, "..", "packaging", "mac", "Blink.icns"))
 
     alt = os.path.join(ASSETS, "alt", "mini-eye-tile")
     sizes = [16, 20, 24, 32]

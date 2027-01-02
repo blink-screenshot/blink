@@ -3,7 +3,7 @@
 //! value to type over, a design to compare with, instructions to follow).
 //!
 //! The bar on top: stay on top (remembered for the next pin), Copy, Save as, Edit, the
-//! opacity (Windows) and close. Drag anywhere to move it, `Ctrl` + scroll or the corner
+//! opacity (where the system can) and close. Drag anywhere to move it, `Ctrl` + scroll or the corner
 //! grip to resize, double-click for 100%. Like the editor it is its own process: every pin
 //! is independent, and closing one never touches the tray.
 
@@ -26,7 +26,7 @@ fn bar_height(ppp: f32) -> f32 {
     (BAR * ppp).round() / ppp
 }
 
-/// Opacities offered (Windows only).
+/// Opacities offered, where the system can do that.
 const OPACITIES: [u8; 4] = [100, 80, 60, 40];
 
 /// What carries over to the next pin. Stored as JSON in %APPDATA%\Blink\pin.json (not in
@@ -93,17 +93,20 @@ pub fn run(img: RgbaImage, at: Option<(i32, i32)>, meta: crate::naming::Meta) ->
         .with_decorations(false)
         .with_resizable(true)
         .with_window_level(level)
+        .with_window_type(egui::X11WindowType::Utility)
         .with_app_id("blink-pin");
     if let Ok(icon) = eframe::icon_data::from_png_bytes(include_bytes!("../assets/blink.png")) {
         viewport = viewport.with_icon(Arc::new(icon));
     }
-    let options = eframe::NativeOptions { viewport, centered: at.is_none(), ..Default::default() };
+    let mut options = eframe::NativeOptions { viewport, centered: at.is_none(), ..Default::default() };
+    platform::pin_window(&mut options, at, size, bar_height(ppp));
     eframe::run_native(
         "Blink pin",
         options,
         Box::new(move |cc| {
             crate::editor::setup_theme(&cc.egui_ctx);
-            let hwnd = window_handle(cc);
+            let hwnd = platform::window_id(cc);
+            #[cfg(windows)]
             if let Some(h) = hwnd {
                 platform::place_pin_window(h, at, (bar_height(ppp) * ppp).round() as i32);
             }
@@ -120,25 +123,11 @@ pub fn run(img: RgbaImage, at: Option<(i32, i32)>, meta: crate::naming::Meta) ->
 
 /// Narrowest window: room for the bar.
 fn min_width() -> f32 {
-    if cfg!(windows) {
+    if platform::caps().opacity {
         360.0
     } else {
         300.0
     }
-}
-
-fn window_handle(cc: &eframe::CreationContext<'_>) -> Option<isize> {
-    #[cfg(windows)]
-    {
-        use raw_window_handle::{HasWindowHandle, RawWindowHandle};
-        if let Ok(h) = cc.window_handle() {
-            if let RawWindowHandle::Win32(w) = h.as_raw() {
-                return Some(w.hwnd.get());
-            }
-        }
-    }
-    let _ = cc;
-    None
 }
 
 struct PinApp {
@@ -272,7 +261,7 @@ impl PinApp {
                     if close.on_hover_text(t("Close (Esc)")).clicked() {
                         ctx.send_viewport_cmd(egui::ViewportCommand::Close);
                     }
-                    if cfg!(windows) {
+                    if platform::caps().opacity {
                         egui::ComboBox::from_id_salt("opacity")
                             .icon(crate::editor::combo_icon)
                             .width(58.0)

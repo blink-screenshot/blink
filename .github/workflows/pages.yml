@@ -4,10 +4,17 @@ name: Pages
 # One-time setup: Settings > Pages > Build and deployment > Source: "GitHub Actions".
 # (Pages is free for public repositories.)
 
+#
+# A page can link to a download that the latest release does not have yet, because its version
+# still has to be promoted. Then the page that is online stays, until Promote has run.
+
 on:
   push:
     branches: [main]
     paths: ["site/**", ".github/workflows/pages.yml"]
+  workflow_run:
+    workflows: [Promote]
+    types: [completed]
   workflow_dispatch:
 
 permissions:
@@ -20,7 +27,30 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  links:
+    runs-on: ubuntu-latest
+    outputs:
+      ready: ${{ steps.check.outputs.ready }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Every download on the page exists
+        id: check
+        run: |
+          ready=true
+          for url in $(grep -oE 'https://github.com/[^"]*/releases/latest/download/[^"]+' site/index.html | sort -u); do
+            code=$(curl -sIL --retry 3 -o /dev/null -w '%{http_code}' "$url")
+            echo "$code $url"
+            if [ "$code" = 404 ]; then
+              echo "::warning::Not published: $url is not in the latest release yet. Promote the version that has it."
+              ready=false
+            fi
+          done
+          echo "ready=$ready" >> "$GITHUB_OUTPUT"
+
   deploy:
+    needs: links
+    if: needs.links.outputs.ready == 'true'
     runs-on: ubuntu-latest
     environment:
       name: github-pages

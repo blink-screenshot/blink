@@ -81,7 +81,27 @@ fn map(l: Language) -> Option<&'static HashMap<&'static str, &'static str>> {
 
 /// `en` in language `l`.
 pub fn t_in(l: Language, en: &'static str) -> &'static str {
-    map(l).and_then(|m| m.get(en).copied()).unwrap_or(en)
+    keys(map(l).and_then(|m| m.get(en).copied()).unwrap_or(en))
+}
+
+/// Names of keys as they are on this system: on a Mac, Cmd does what Ctrl does elsewhere.
+#[cfg(not(target_os = "macos"))]
+pub fn keys(text: &'static str) -> &'static str {
+    text
+}
+
+#[cfg(target_os = "macos")]
+pub fn keys(text: &'static str) -> &'static str {
+    use std::sync::Mutex;
+    static MADE: Mutex<Option<HashMap<&'static str, &'static str>>> = Mutex::new(None);
+    if !text.contains("Ctrl") && !text.contains("Strg") {
+        return text;
+    }
+    let Ok(mut made) = MADE.lock() else { return text };
+    // Kept for the life of the process: one small string per text that names the key.
+    made.get_or_insert_with(HashMap::new)
+        .entry(text)
+        .or_insert_with(|| Box::leak(text.replace("Ctrl", "Cmd").replace("Strg", "Cmd").into_boxed_str()))
 }
 
 /// `en` in the current language.
@@ -131,6 +151,21 @@ mod tests {
         ("pin_ui.rs", include_str!("pin_ui.rs")),
         ("pin_bar.rs", include_str!("pin_bar.rs")),
         ("platform/win/pin.rs", include_str!("platform/win/pin.rs")),
+        ("platform/desktop/mod.rs", include_str!("platform/desktop/mod.rs")),
+        ("platform/desktop/notice.rs", include_str!("platform/desktop/notice.rs")),
+        ("platform/desktop/popup.rs", include_str!("platform/desktop/popup.rs")),
+        ("platform/desktop/shoot.rs", include_str!("platform/desktop/shoot.rs")),
+        ("platform/desktop/resident.rs", include_str!("platform/desktop/resident.rs")),
+        ("platform/desktop/overlay/mod.rs", include_str!("platform/desktop/overlay/mod.rs")),
+        ("platform/desktop/overlay/state.rs", include_str!("platform/desktop/overlay/state.rs")),
+        ("platform/desktop/overlay/paint.rs", include_str!("platform/desktop/overlay/paint.rs")),
+        ("platform/desktop/linux/mod.rs", include_str!("platform/desktop/linux/mod.rs")),
+        ("platform/desktop/linux/portal.rs", include_str!("platform/desktop/linux/portal.rs")),
+        ("platform/desktop/linux/tray.rs", include_str!("platform/desktop/linux/tray.rs")),
+        ("platform/desktop/linux/install.rs", include_str!("platform/desktop/linux/install.rs")),
+        ("platform/desktop/mac/mod.rs", include_str!("platform/desktop/mac/mod.rs")),
+        ("platform/desktop/mac/app.rs", include_str!("platform/desktop/mac/app.rs")),
+        ("scroll.rs", include_str!("scroll.rs")),
         ("table.rs", include_str!("table.rs")),
         ("naming.rs", include_str!("naming.rs")),
         ("rec/mod.rs", include_str!("rec/mod.rs")),
@@ -143,7 +178,7 @@ mod tests {
     ];
 
     /// Every string literal passed directly to t( or tf( in `src`.
-    fn keys(src: &str) -> Vec<String> {
+    fn texts(src: &str) -> Vec<String> {
         let mut out = Vec::new();
         for pat in ["t(\"", "tf(\""] {
             let mut rest = src;
@@ -197,7 +232,7 @@ mod tests {
         let mut missing = Vec::new();
         for (l, m) in translated() {
             for (file, src) in SOURCES {
-                for k in keys(src) {
+                for k in texts(src) {
                     if !m.contains_key(k.as_str()) {
                         missing.push(format!("{l:?} {file}: {k:?}"));
                     }

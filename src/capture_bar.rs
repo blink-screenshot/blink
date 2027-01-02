@@ -11,7 +11,7 @@
 //! the screen. Plain GDI has no anti-aliasing, which made the old hint bar look jagged. The
 //! layout does not depend on Windows, so it is tested (and can be previewed) on any platform.
 
-use crate::i18n::t;
+use crate::i18n::{keys, t};
 use crate::theme::{self, DARK};
 use ab_glyph::{point, Font, FontArc, PxScale, ScaleFont};
 use eframe::egui::Color32;
@@ -41,7 +41,26 @@ pub enum Mode {
 impl Mode {
     pub const ALL: [Mode; 6] = [Mode::Region, Mode::Screen, Mode::AllScreens, Mode::Scroll, Mode::Text, Mode::Record];
 
+    /// Whether this system can do it (see `platform::caps`).
+    pub fn available(self) -> bool {
+        let c = crate::platform::caps();
+        match self {
+            Mode::Scroll => c.scrolling,
+            Mode::Record => c.record,
+            _ => true,
+        }
+    }
+
+    /// The next mode this system has, in the order of the bar.
     pub fn next(self) -> Mode {
+        let mut m = self.following();
+        while !m.available() {
+            m = m.following();
+        }
+        m
+    }
+
+    fn following(self) -> Mode {
         match self {
             Mode::Region => Mode::Screen,
             Mode::Screen => Mode::AllScreens,
@@ -89,14 +108,16 @@ impl Mode {
     fn help(self) -> Vec<(Vec<&'static str>, &'static str)> {
         let (drag, click, space, esc) = (t("Drag"), t("Click"), t("Space"), "Esc");
         match self {
-            Mode::Region => vec![
-                (vec![drag], t("region")),
-                (vec![click], t("window")),
-                (vec!["Ctrl", click], t("inner pane")),
-                (vec!["Shift"], t("adjust")),
-                (vec!["L"], t("last area")),
-                (vec![esc], t("cancel")),
-            ],
+            Mode::Region => {
+                let c = crate::platform::caps();
+                let mut v = vec![(vec![drag], t("region"))];
+                v.push((vec![click], if c.windows { t("window") } else { t("whole screen") }));
+                if c.panes {
+                    v.push((vec![keys("Ctrl"), click], t("inner pane")));
+                }
+                v.extend([(vec!["Shift"], t("adjust")), (vec!["L"], t("last area")), (vec![esc], t("cancel"))]);
+                v
+            }
             Mode::Screen | Mode::AllScreens => vec![
                 (vec![click], t("capture")),
                 (vec![drag], t("region")),
@@ -104,7 +125,7 @@ impl Mode {
                 (vec![esc], t("cancel")),
             ],
             Mode::Scroll => vec![
-                (vec![click], t("scrollable area")),
+                (vec![click], if crate::platform::caps().panes { t("scrollable area") } else { t("window") }),
                 (vec![drag], t("region")),
                 (vec![space], t("next mode")),
                 (vec![esc], t("cancel")),
@@ -118,7 +139,7 @@ impl Mode {
             ],
             Mode::Text => vec![
                 (vec![click], t("line")),
-                (vec!["Ctrl", click], t("paragraph")),
+                (vec![keys("Ctrl"), click], t("paragraph")),
                 (vec![drag], t("region")),
                 (vec![space], t("next mode")),
                 (vec![esc], t("cancel")),
@@ -159,6 +180,15 @@ impl Fonts {
         Self { regular, semibold }
     }
 
+    /// The system's interface font where there is a file of it, so the overlay looks like the
+    /// editor (which uses the same one, see `editor::Fonts`).
+    #[cfg(not(windows))]
+    fn load() -> Self {
+        let f = crate::render::Fonts::load();
+        Self { regular: f.regular.clone(), semibold: f.semibold() }
+    }
+
+    #[cfg(windows)]
     fn load() -> Self {
         let dir = std::env::var_os("WINDIR")
             .map(|w| std::path::PathBuf::from(w).join("Fonts"))
@@ -517,7 +547,7 @@ impl Layout {
     /// its width, so the top of the screen stays free on small screens and at high scaling.
     /// Decided once per capture, so the bar does not change shape between modes.
     pub fn compact_for(scale: f32, fonts: &Fonts, monitor_w: i32) -> bool {
-        Mode::ALL.into_iter().any(|m| Self::build(m, scale, fonts, false).w * 2 > monitor_w)
+        Mode::ALL.into_iter().filter(|m| m.available()).any(|m| Self::build(m, scale, fonts, false).w * 2 > monitor_w)
     }
 
     #[cfg(test)]
@@ -535,7 +565,7 @@ impl Layout {
         let mut x = grip_w + PAD * sc;
         let top = PAD * sc;
         let mut segments = Vec::new();
-        for m in Mode::ALL {
+        for m in Mode::ALL.into_iter().filter(|m| m.available()) {
             let named = !compact || m == mode;
             let label_w = if named { 8.0 * sc + text_width(semi, LABEL_EM * sc, m.label()) } else { 0.0 };
             let kw = m.key().map(|k| key_w(k, KEY_EM, 6.0));

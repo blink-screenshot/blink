@@ -408,7 +408,12 @@ pub fn run_with(
     if let Some(icon) = icon {
         viewport = viewport.with_icon(Arc::new(icon));
     }
-    let options = eframe::NativeOptions { viewport, centered: true, ..Default::default() };
+    let mut options = eframe::NativeOptions { viewport, centered: true, ..Default::default() };
+    platform::window_setup(&mut options);
+    #[cfg(not(windows))]
+    {
+        options.viewport = options.viewport.with_maximized(maximize);
+    }
     // The image waits here until the window exists: when no window can be made (no OpenGL 2.0,
     // as on some virtual machines and remote desktops) it is still here to be put on the
     // clipboard, so the capture is not lost.
@@ -436,7 +441,7 @@ pub fn run_with(
                 }
             }
             #[cfg(not(windows))]
-            let _ = (phys, maximize, light);
+            let _ = (phys, light);
             let img = waiting.lock().ok().and_then(|mut s| s.take()).ok_or("no image")?;
             let mut app = EditorApp::new(cc, img);
             app.meta = meta;
@@ -483,6 +488,8 @@ impl EditorApp {
     fn new(cc: &eframe::CreationContext<'_>, img: RgbaImage) -> Self {
         let fonts = Fonts::load();
         ui::setup_style(&cc.egui_ctx, &fonts);
+        #[cfg(target_os = "macos")]
+        crate::platform::window_keys(&cc.egui_ctx);
         let config = Config::load();
         let prefs = EditorPrefs::load();
         let mut styles = default_styles();
@@ -1505,7 +1512,7 @@ impl eframe::App for EditorApp {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
             self.request_close(ctx);
         }
-        self.ctrl_select = self.text_edit.is_none() && ctx.input(|i| i.modifiers.ctrl);
+        self.ctrl_select = self.text_edit.is_none() && ctx.input(|i| i.modifiers.command);
         // The text tool needs the text; the redaction tool reads it in the background, so a
         // word or key can be hidden with one click.
         if matches!(self.tool, Tool::SelectText | Tool::Redact) {
@@ -1574,6 +1581,8 @@ impl eframe::App for EditorApp {
 /// Shared look & feel (also used by the settings, update and welcome windows).
 pub fn setup_theme(ctx: &egui::Context) {
     ui::setup_style(ctx, &Fonts::load());
+    #[cfg(target_os = "macos")]
+    crate::platform::window_keys(ctx);
 }
 
 pub use ui::{brand_header, collapsing_icon, combo_icon, logo_texture};

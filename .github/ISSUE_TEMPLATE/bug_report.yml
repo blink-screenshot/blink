@@ -18,15 +18,16 @@ body:
     validations:
       required: true
   - type: input
-    id: windows
+    id: system
     attributes:
-      label: Windows version
-      placeholder: "Windows 11 24H2"
+      label: System
+      description: On Linux also the desktop, and whether it is X11 or Wayland.
+      placeholder: "Windows 11 24H2, macOS 15.2, or Ubuntu 24.04 with GNOME on Wayland"
     validations:
       required: true
   - type: textarea
     id: monitors
     attributes:
       label: Monitors
-      description: For capture problems, the number of monitors and the scaling of each (Settings > System > Display).
+      description: For capture problems, the number of monitors and the scaling of each (in the display settings of your system).
       placeholder: "2 monitors: 2560x1440 at 100%, laptop 1920x1200 at 150%"

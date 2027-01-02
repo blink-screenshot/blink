@@ -1,43 +1,61 @@
-# Blink on macOS and Linux
+# Blink on Windows, macOS and Linux
 
-**Status: Windows only.** Blink runs on Windows 10 and 11 (64-bit). This page explains why, and what a macOS or Linux version needs. If you want to help, open an issue first so the work can be split up.
+Blink started as a Windows app. Since version 1.9.0 there is a macOS and a Linux version, built from the same source. The editor, the renderer, redaction, backgrounds, mockups, history, settings and translations are the same code everywhere. What differs is the part that talks to the system: capturing, the overlay, hotkeys, the tray icon and notifications.
 
-## What is portable today
+## What works where
 
-About two thirds of Blink is platform-independent Rust and already builds and runs on Linux (and should on macOS):
+| | Windows 10, 11 | macOS 12+ | Linux, X11 | Linux, Wayland |
+|---|---|---|---|---|
+| Region, screen, all screens | yes | yes | yes | yes |
+| Copy text, tables, QR codes | yes, the engine of Windows | yes, Vision | yes, with Tesseract | yes, with Tesseract |
+| Snap to windows, active window | yes | yes | yes | no: an app cannot see other windows |
+| Inner pane (Ctrl + click) | yes | no | no | no |
+| Scrolling capture | yes | yes, needs the Accessibility permission | yes | no: an app cannot scroll other windows |
+| Mouse pointer in the screenshot | yes | yes | yes | no: an app cannot see the pointer |
+| Hotkeys | yes | yes | yes | through the GlobalShortcuts portal: KDE Plasma, GNOME 48+, Hyprland |
+| Override for hotkeys another app has | yes | no | no | no |
+| Pins that stay on top, exactly where you took them | yes | yes | yes | through XWayland; the desktop decides |
+| Screen recording | yes | no | no | no |
+| HDR tone mapping | yes, experimental | no | no | no |
+| Drag a screenshot out of the editor | yes | no | no | no |
+| Updates itself | yes | yes | the .tar.gz does, the .deb does not | same |
 
-- the editor and all its tools (egui/eframe, OpenGL)
-- the renderer, blur/pixelate, stitching, backgrounds and device mockups (tiny-skia, resvg)
-- settings, translations, the changelog, image import/export and the clipboard (arboard)
+Blink hides what a system cannot do: there is no dead button in the menu or the settings.
 
-CI runs the test suite on Linux for this reason.
+## How it is tested
 
-## What is Windows-only
+Be aware of what "works" means here. The Windows version has been in use since 1.0. The macOS and Linux versions are new:
 
-Everything in `src/platform/win/` (about 3,300 lines), behind the interface in `src/platform/mod.rs`:
+- **Linux, X11**: CI installs the packages on Ubuntu 22.04 and makes real captures on a virtual screen (`tools/smoke_linux.sh`).
+- **Linux, Wayland**: tried by hand on Sway, with two screens at different scales. GNOME and KDE Plasma use the same portals, but have their own dialogs around them.
+- **macOS**: CI installs the disk image on a Mac and makes real captures (`tools/smoke_mac.sh`).
 
-| Part | Windows implementation | What macOS needs | What Linux needs |
-|---|---|---|---|
-| Screen capture | GDI `BitBlt` of the whole desktop | ScreenCaptureKit (macOS 12.3+), with the Screen Recording permission | X11: `XGetImage` / XShm. Wayland: only via the `xdg-desktop-portal` Screenshot portal, which shows its own dialog |
-| Window list and snapping | `EnumWindows` + DWM frame bounds | ScreenCaptureKit / `CGWindowListCopyWindowInfo` | X11: `_NET_CLIENT_LIST` + frame extents. Wayland: not available to apps |
-| Selection overlay | layered Win32 windows on every monitor | borderless full-screen windows per display (AppKit or winit) | X11: override-redirect windows. Wayland: layer-shell, compositor-specific |
-| Global hotkeys | `RegisterHotKey` + low-level keyboard hook | Carbon `RegisterEventHotKey` (the `global-hotkey` crate does this) | X11: `XGrabKey` (`global-hotkey`). Wayland: the GlobalShortcuts portal, not on every desktop |
-| Tray icon and menu | `Shell_NotifyIcon` | `NSStatusItem` (the `tray-icon` crate) | StatusNotifierItem / AppIndicator (`tray-icon`) |
-| Scrolling capture | synthetic wheel events (`SendInput`) | `CGEvent` scroll events, needs the Accessibility permission | X11: XTest. Wayland: not possible without privileged tools |
-| Notifications with buttons | WinRT toasts | `UserNotifications` | D-Bus notifications (`notify-rust`) |
-| Start at login, updates | `Run` registry key, NSIS installer | Login item, DMG or Homebrew cask; updater must replace the `.app` | XDG autostart; AppImage, Flatpak or distro packages |
+Found something that does not work on your desktop? Please [open an issue](https://github.com/blink-screenshot/blink/issues/new/choose) and name the distribution, the desktop and whether it is X11 or Wayland.
 
-A good part of this can share code across macOS and Linux (and could replace parts of the Windows code later): `xcap` for capture, `global-hotkey` and `tray-icon` for hotkeys and the tray, and an egui or winit window for the overlay. Blink's Windows-specific quality (exact window edges, 1:1 pixels on mixed DPI, capture of GPU-rendered apps) has to be re-earned on each platform.
+## macOS
 
-## Distribution costs
+- **Not notarized.** That takes a paid Apple Developer account. Without it macOS refuses the app the first time: *System Settings > Privacy & Security > Open Anyway*.
+- **Permissions.** *Screen & System Audio Recording* for every capture, *Accessibility* for a scrolling capture only. macOS ties them to the signature of the app. Without a certificate every version has a new signature, so macOS asks again after an update; Blink removes the old entry so the switch does not look on while it does nothing.
+- **A question once a month.** macOS 15 and newer ask about once a month whether Blink may still *bypass the system private window picker*. They ask that of every app that captures the screen by itself. Choose *Allow*.
+- **Move it to Applications first.** macOS runs an app that is still in Downloads from a hidden, temporary copy. Blink then cannot update itself or start at login, and says so.
+- **Hotkeys** sit next to those of macOS itself (Cmd + Shift + 3, 4, 5). A combination that macOS uses wins from Blink: switch it off in *System Settings > Keyboard > Keyboard Shortcuts*.
 
-- **macOS:** an unsigned app is blocked by Gatekeeper; users have to right-click > Open or clear the quarantine flag. A proper release needs an Apple Developer account (USD 99 per year), code signing and notarization. Builds are needed for Apple Silicon and Intel (or a universal binary). Screen Recording and Accessibility permissions have to be requested and explained on first use.
-- **Linux:** no signing cost, but many targets. An AppImage for X11 is the cheapest start. On Wayland (the default on GNOME and KDE today) a screenshot tool can only capture through the portal: no live window snapping, no own overlay on top of everything, no simulated scrolling. Flameshot and others live with the same limits.
+## Linux
 
-## Suggested order
+- **What you need**: 64-bit x86, glibc 2.35 or newer, and OpenGL. `curl` for updates, `tesseract` for reading text.
+- **Print Screen belongs to the desktop** on GNOME, KDE Plasma, Cinnamon and others. The welcome window checks that and brings you to the keyboard settings.
+- **Wayland** captures through the Screenshot portal (`xdg-desktop-portal`). Your desktop may ask for permission the first time. Where no portal answers, Blink uses `grim` if it is installed (Sway and other wlroots compositors).
+- **Without the GlobalShortcuts portal**, add a shortcut in the keyboard settings of the desktop: `blink --capture region`, or `screen`, `text` or `last`. If `blink` is not found, use its full path.
+- **Tray icon**: a StatusNotifierItem. KDE Plasma, Xfce, Cinnamon, MATE and Waybar show it; GNOME needs the [AppIndicator extension](https://extensions.gnome.org/extension/615/appindicator-support/).
+- **Files**: settings in `~/.config/Blink`, history in `~/.local/share/Blink`.
 
-1. **Linux on X11**, because the editor already runs there and it can be tested in CI with Xvfb. Ship it as an AppImage, clearly marked as X11-only.
-2. **macOS**, once someone with a Mac can test it, and once there is a decision on the Apple Developer account.
-3. **Linux on Wayland** through the Screenshot portal, with a reduced feature set (no window snapping, no scrolling capture).
+## What is missing, and what it takes
 
-Rough size: each platform is several weeks of part-time work, most of it testing on real machines rather than writing code.
+| | macOS | Linux |
+|---|---|---|
+| Screen recording | ScreenCaptureKit and AVAssetWriter behind `src/rec/` | the ScreenCast portal and PipeWire, and a video encoder |
+| Drag out of the editor | an `NSDraggingSource` | XDND and the Wayland data device |
+| Inner pane | the Accessibility API | AT-SPI |
+| ARM | done (universal app) | a build for `aarch64` |
+
+Help is welcome. Open an issue first, so the work can be split up. [DEVELOPMENT.md](DEVELOPMENT.md#macos-and-linux) explains how the code is organized.

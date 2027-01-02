@@ -1,0 +1,16 @@
+Package: blink-screenshot
+Version: @VERSION@
+Section: graphics
+Priority: optional
+Architecture: amd64
+Installed-Size: @SIZE@
+Maintainer: Blink <blink-screenshot@users.noreply.github.com>
+Homepage: https://github.com/blink-screenshot/blink
+Depends: libc6 (>= 2.35), curl, libgl1, libegl1, libx11-6, libx11-xcb1, libxcb1, libxcursor1, libxi6, libxkbcommon0, libxkbcommon-x11-0, libwayland-client0, libwayland-egl1, xdg-utils
+Recommends: tesseract-ocr, xdg-desktop-portal
+Suggests: xwayland
+Conflicts: blink
+Description: Screenshot tool with an editor
+ Capture a region, a window, a screen or a scrolling page, and annotate, redact,
+ pin or copy it right away. Reads text and QR codes from the screen. Everything
+ stays on your computer.

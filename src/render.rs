@@ -8,18 +8,52 @@ use image::RgbaImage;
 use std::sync::Arc;
 use tiny_skia::{BlendMode, FillRule, LineCap, LineJoin, Paint, PathBuilder, Pixmap, Stroke, Transform};
 
+/// A font in a file: which one of a collection, and how bold (and at which optical size) when
+/// one file holds every weight.
+#[derive(Clone, Copy)]
+pub struct Face {
+    bytes: &'static [u8],
+    index: u32,
+    variation: &'static [(&'static [u8; 4], f32)],
+}
+
+impl Face {
+    const fn plain(bytes: &'static [u8]) -> Self {
+        Self { bytes, index: 0, variation: &[] }
+    }
+
+    fn arc(&self) -> Option<FontArc> {
+        let mut font = ab_glyph::FontRef::try_from_slice_and_index(self.bytes, self.index).ok()?;
+        for (axis, value) in self.variation {
+            ab_glyph::VariableFont::set_variation(&mut font, axis, *value);
+        }
+        Some(FontArc::from(font))
+    }
+
+    /// The same font for egui.
+    pub fn egui(&self) -> egui::FontData {
+        let mut data = egui::FontData::from_static(self.bytes);
+        data.index = self.index;
+        data.tweak.coords = egui::epaint::text::VariationCoords::new(self.variation.iter().copied());
+        data
+    }
+}
+
 pub struct Fonts {
     pub regular: FontArc,
     pub bold: FontArc,
     pub italic: FontArc,
     pub bold_italic: FontArc,
-    pub regular_bytes: &'static [u8],
-    pub bold_bytes: &'static [u8],
-    pub italic_bytes: &'static [u8],
-    pub bold_italic_bytes: &'static [u8],
+    pub regular_face: Face,
+    pub bold_face: Face,
+    pub italic_face: Face,
+    pub bold_italic_face: Face,
     /// Semibold UI font (labels); same as bold when the system has none.
-    pub semibold_bytes: &'static [u8],
+    pub semibold_face: Face,
 }
+
+/// The system's fonts: regular, bold, italic, bold italic and semibold.
+type SystemFaces = [Option<Face>; 5];
 
 impl Fonts {
     /// The fonts, read from disk once per process. Every font file is held once: the
@@ -31,49 +65,38 @@ impl Fonts {
     }
 
     fn read() -> Arc<Self> {
-        let dir = std::env::var_os("WINDIR")
-            .map(|w| std::path::PathBuf::from(w).join("Fonts"))
-            .unwrap_or_else(|| "C:\\Windows\\Fonts".into());
-        // Kept for the rest of the process (this runs once, see `load`): the fonts are used
-        // until the window closes, and `&'static` lets egui and ab_glyph borrow them.
-        let keep = |bytes: Vec<u8>| -> &'static [u8] { Box::leak(bytes.into_boxed_slice()) };
-        let mut read_files: Vec<(&str, &'static [u8])> = Vec::new();
-        let mut from_disk = |names: &[&'static str]| -> Option<&'static [u8]> {
-            names.iter().find_map(|&n| {
-                if let Some((_, b)) = read_files.iter().find(|(name, _)| *name == n) {
-                    return Some(*b);
-                }
-                let b = keep(std::fs::read(dir.join(n)).ok()?);
-                read_files.push((n, b));
-                Some(b)
-            })
-        };
-        let fallback = || -> &'static [u8] {
+        let fallback = || -> Face {
             let defs = egui::FontDefinitions::default();
             let fd = defs
                 .font_data
                 .get("Ubuntu-Light")
                 .or_else(|| defs.font_data.values().next())
                 .expect("egui ships default fonts");
-            keep((*fd.font).as_ref().to_vec())
+            Face::plain(keep((*fd.font).as_ref().to_vec()))
         };
-        let regular = from_disk(&["segoeui.ttf"]).unwrap_or_else(fallback);
-        let bold = from_disk(&["segoeuib.ttf", "seguisb.ttf"]).unwrap_or(regular);
-        let italic = from_disk(&["segoeuii.ttf"]).unwrap_or(regular);
-        let bold_italic = from_disk(&["segoeuiz.ttf"]).unwrap_or(bold);
-        let semibold = from_disk(&["seguisb.ttf"]).unwrap_or(bold);
-        let arc = |b: &'static [u8]| FontArc::from(ab_glyph::FontRef::try_from_slice(b).expect("valid font"));
+        let [regular, bold, italic, bold_italic, semibold] = system_faces();
+        let regular = regular.unwrap_or_else(fallback);
+        let bold = bold.unwrap_or(regular);
+        let italic = italic.unwrap_or(regular);
+        let bold_italic = bold_italic.unwrap_or(bold);
+        let semibold = semibold.unwrap_or(bold);
+        let arc = |f: Face| f.arc().expect("valid font");
         Arc::new(Self {
             regular: arc(regular),
             bold: arc(bold),
             italic: arc(italic),
             bold_italic: arc(bold_italic),
-            regular_bytes: regular,
-            bold_bytes: bold,
-            italic_bytes: italic,
-            bold_italic_bytes: bold_italic,
-            semibold_bytes: semibold,
+            regular_face: regular,
+            bold_face: bold,
+            italic_face: italic,
+            bold_italic_face: bold_italic,
+            semibold_face: semibold,
         })
+    }
+
+    #[cfg_attr(test, allow(dead_code))]
+    pub fn semibold(&self) -> FontArc {
+        self.semibold_face.arc().unwrap_or_else(|| self.bold.clone())
     }
 
     /// Annotations are sized by em; egui (since 0.20) sizes fonts by em as well, so the
@@ -100,6 +123,123 @@ impl Fonts {
         let mid = font.outline_glyph(g).map(|o| -(o.px_bounds().min.y + o.px_bounds().max.y) / 2.0);
         (scaled.ascent(), mid.unwrap_or(scaled.ascent() * 0.35))
     }
+}
+
+/// Keeps a font for the rest of the process (`Fonts::load` runs once): the fonts are used until
+/// the window closes, and `&'static` lets egui and ab_glyph borrow them.
+fn keep(bytes: Vec<u8>) -> &'static [u8] {
+    Box::leak(bytes.into_boxed_slice())
+}
+
+/// Font files, each read once.
+#[derive(Default)]
+#[cfg_attr(test, allow(dead_code))]
+struct Files(Vec<(std::path::PathBuf, &'static [u8])>);
+
+#[cfg_attr(test, allow(dead_code))]
+impl Files {
+    fn read(&mut self, path: &std::path::Path) -> Option<&'static [u8]> {
+        if let Some((_, b)) = self.0.iter().find(|(p, _)| p == path) {
+            return Some(b);
+        }
+        let b = keep(std::fs::read(path).ok()?);
+        self.0.push((path.to_path_buf(), b));
+        Some(b)
+    }
+}
+
+#[cfg(windows)]
+fn system_faces() -> SystemFaces {
+    let dir = std::env::var_os("WINDIR")
+        .map(|w| std::path::PathBuf::from(w).join("Fonts"))
+        .unwrap_or_else(|| "C:\\Windows\\Fonts".into());
+    let mut files = Files::default();
+    let mut font = |names: &[&str]| names.iter().find_map(|n| files.read(&dir.join(n))).map(Face::plain);
+    [
+        font(&["segoeui.ttf"]),
+        font(&["segoeuib.ttf", "seguisb.ttf"]),
+        font(&["segoeuii.ttf"]),
+        font(&["segoeuiz.ttf"]),
+        font(&["seguisb.ttf"]),
+    ]
+}
+
+/// The tests draw with the font egui ships, so they give the same pictures on every computer.
+#[cfg(all(test, not(windows)))]
+fn system_faces() -> SystemFaces {
+    [None; 5]
+}
+
+/// San Francisco: one file with every weight (and one with the italics). Helvetica Neue when a
+/// future macOS keeps it somewhere else.
+#[cfg(all(target_os = "macos", not(test)))]
+fn system_faces() -> SystemFaces {
+    const WEIGHTS: [&[(&[u8; 4], f32)]; 3] = [
+        &[(b"wght", 400.0), (b"opsz", 17.0)],
+        &[(b"wght", 700.0), (b"opsz", 17.0)],
+        &[(b"wght", 600.0), (b"opsz", 17.0)],
+    ];
+    let dir = std::path::Path::new("/System/Library/Fonts");
+    let mut files = Files::default();
+    let mut font = |name: &str, index: u32, variation| {
+        files.read(&dir.join(name)).map(|bytes| Face { bytes, index, variation }).filter(draws)
+    };
+    let sf = [
+        font("SFNS.ttf", 0, WEIGHTS[0]),
+        font("SFNS.ttf", 0, WEIGHTS[1]),
+        font("SFNSItalic.ttf", 0, WEIGHTS[0]),
+        font("SFNSItalic.ttf", 0, WEIGHTS[1]),
+        font("SFNS.ttf", 0, WEIGHTS[2]),
+    ];
+    if sf[0].is_some() {
+        return sf;
+    }
+    [0, 1, 2, 3, 10].map(|i| font("HelveticaNeue.ttc", i, &[]))
+}
+
+/// What fontconfig picks: a clean interface font when there is one, else the default of the
+/// desktop.
+#[cfg(all(not(windows), not(target_os = "macos"), not(test)))]
+fn system_faces() -> SystemFaces {
+    const WANT: [(&str, &[(&[u8; 4], f32)]); 5] = [
+        ("weight=80:slant=0", &[(b"wght", 400.0)]),
+        ("weight=200:slant=0", &[(b"wght", 700.0)]),
+        ("weight=80:slant=100", &[(b"wght", 400.0)]),
+        ("weight=200:slant=100", &[(b"wght", 700.0)]),
+        ("weight=180:slant=0", &[(b"wght", 600.0)]),
+    ];
+    let asked = WANT.map(|(style, _)| {
+        std::process::Command::new("fc-match")
+            .arg("--format=%{file}\n%{index}")
+            .arg(format!("Inter,Adwaita Sans,Ubuntu Sans,Ubuntu,Noto Sans,Cantarell,Open Sans,sans-serif:{style}"))
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .ok()
+    });
+    let mut files = Files::default();
+    let mut faces = [None; 5];
+    for (i, child) in asked.into_iter().enumerate() {
+        let Some(out) = child.and_then(|c| c.wait_with_output().ok()) else { continue };
+        let text = String::from_utf8_lossy(&out.stdout).into_owned();
+        let Some((file, index)) = text.split_once('\n') else { continue };
+        // The high bits are a named style of a font with every weight in it.
+        let index = index.trim().parse::<u32>().unwrap_or(0) & 0xFFFF;
+        faces[i] = files
+            .read(std::path::Path::new(file))
+            .map(|bytes| Face { bytes, index, variation: WANT[i].1 })
+            .filter(draws);
+    }
+    faces
+}
+
+/// Whether the font can be drawn: some system fonts keep their outlines in a format of their own.
+#[cfg(all(not(windows), not(test)))]
+fn draws(face: &Face) -> bool {
+    face.arc().is_some_and(|f| {
+        let g = f.glyph_id('A');
+        g.0 != 0 && f.outline_glyph(g.with_scale(32.0)).is_some()
+    })
 }
 
 /// `size` = em size in pixels.
