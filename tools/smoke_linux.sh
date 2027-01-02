@@ -48,6 +48,8 @@ sleep 1
 "$blink" > "$out/blink.log" 2>&1 &
 pids="$pids $!"
 wait_for 20 "Blink runs" grep -q region "$HOME/.config/Blink/hotkey_status.json"
+# Not at the moment the window manager is busy with a new window: then it has the keyboard.
+sleep 1.5
 xdotool mousemove 200 200 key shift+Print
 size() { [ "$(xclip -selection clipboard -t image/png -o 2>/dev/null | identify -format '%wx%h' - 2>/dev/null)" = "$1" ]; }
 wait_for 20 "hotkey: the whole screen on the clipboard" size 1280x800

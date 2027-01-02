@@ -166,12 +166,11 @@ empty
 "$blink" "$out/scrolled.png" &
 sleep 4
 shot editor
+lsappinfo info -only name "$(lsappinfo front)"
 press 8 cmd
 wait_for 10 "the editor copies with Cmd+C" taller 1150
 press 13 cmd
-sleep 1
-shot after-editor
-pkill -f scrolled.png
+wait_for 8 "Cmd+W closes the editor" gone scrolled.png
 
 before=$(stat -f %i "$app")
 cp dist/Blink-macOS.dmg /tmp/update.dmg

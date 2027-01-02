@@ -509,14 +509,33 @@ fn app_menu() {
     app.setMainMenu(Some(&bar));
 }
 
+/// Blink starts as an app without a menu bar. One that gets windows later only has its own shown
+/// when the menu bar is drawn anew.
+fn show_menu_bar() {
+    let Some(mtm) = MainThreadMarker::new() else { return };
+    let app = NSApplication::sharedApplication(mtm);
+    if app.activationPolicy() == NSApplicationActivationPolicy::Regular && app.isActive() {
+        NSMenu::setMenuBarVisible(false, mtm);
+        NSMenu::setMenuBarVisible(true, mtm);
+    }
+}
+
 /// The keys every Mac window has. Small windows, like a pin, have no menu bar to get them from.
 pub fn window_keys(ctx: &eframe::egui::Context) {
     app_menu();
+    let start = std::time::Instant::now();
+    let shown = std::sync::atomic::AtomicBool::new(false);
     use eframe::egui::{Key, Modifiers, ViewportCommand};
     ctx.on_begin_pass(
         "mac keys",
-        std::sync::Arc::new(|ui: &mut eframe::egui::Ui| {
+        std::sync::Arc::new(move |ui: &mut eframe::egui::Ui| {
             let ctx = ui.ctx().clone();
+            let late = start.elapsed().as_millis() > 250;
+            if !late {
+                ctx.request_repaint_after(std::time::Duration::from_millis(260));
+            } else if !shown.swap(true, std::sync::atomic::Ordering::Relaxed) {
+                show_menu_bar();
+            }
             let pressed = |key| ctx.input_mut(|i| i.consume_key(Modifiers::COMMAND, key));
             if pressed(Key::W) || pressed(Key::Q) {
                 ctx.send_viewport_cmd(ViewportCommand::Close);

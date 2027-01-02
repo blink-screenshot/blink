@@ -189,6 +189,32 @@ impl Page {
             .map(|(i, _, _)| i)
     }
 
+    /// Joins the pieces of a line that an engine gave as lines of their own: they stand next to
+    /// each other, no further apart than a space. Columns are further apart and stay apart.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    pub fn join_pieces(&mut self) {
+        let mut pieces = std::mem::take(&mut self.lines);
+        pieces.retain(|l| !l.words.is_empty());
+        pieces.sort_by(|a, b| a.rect().x.total_cmp(&b.rect().x));
+        for p in pieces {
+            let r = p.rect();
+            let before = self.lines.iter_mut().find(|l| {
+                let (l, h) = (l.rect(), r.h.min(l.rect().h));
+                let gap = r.x - l.right();
+                let shared = r.bottom().min(l.bottom()) - r.y.max(l.y);
+                shared > h * 0.6 && gap > -h * 0.5 && gap < h * 0.9
+            });
+            match before {
+                Some(l) => l.words.extend(p.words),
+                None => self.lines.push(p),
+            }
+        }
+        self.lines.sort_by(|a, b| {
+            let (a, b) = (a.rect(), b.rect());
+            a.y.total_cmp(&b.y).then(a.x.total_cmp(&b.x))
+        });
+    }
+
     /// The word nearest to `(x, y)`, however far: where a selection drag ends when the mouse
     /// is past the end of the text.
     pub fn nearest_word(&self, x: f32, y: f32) -> Option<usize> {
@@ -595,6 +621,21 @@ pub(crate) mod tests {
 
     pub fn page(lines: &[(&str, f32, f32)]) -> Page {
         Page { lines: lines.iter().map(|(t, x, y)| line_at(t, *x, *y, 12.0)).collect(), ..Default::default() }
+    }
+
+    #[test]
+    fn pieces_of_a_line_become_one_line() {
+        // "fox jumps" first: an engine gives them in any order.
+        let mut p = page(&[
+            ("fox jumps", 102.0, 1.0),
+            ("the quick", 10.0, 0.0),
+            ("second line", 10.0, 14.0),
+            ("a column", 300.0, 0.0),
+        ]);
+        p.join_pieces();
+        let lines: Vec<String> =
+            p.lines.iter().map(|l| l.words.iter().map(|w| w.text.as_str()).collect::<Vec<_>>().join(" ")).collect();
+        assert_eq!(lines, ["the quick fox jumps", "a column", "second line"]);
     }
 
     #[test]

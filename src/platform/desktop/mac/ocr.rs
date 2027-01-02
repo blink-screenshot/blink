@@ -100,11 +100,8 @@ impl Engine for Vision {
                     page.lines.push(Line { words });
                 }
             }
-            // From the top down: Vision goes by how sure it is.
-            page.lines.sort_by(|a, b| {
-                let (a, b) = (a.rect(), b.rect());
-                a.y.total_cmp(&b.y).then(a.x.total_cmp(&b.x))
-            });
+            // Vision now and then cuts a line in pieces, and goes by how sure it is.
+            page.join_pieces();
             Ok(page)
         })
     }

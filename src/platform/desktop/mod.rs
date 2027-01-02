@@ -50,7 +50,13 @@ pub fn helper(args: &[String]) -> Option<Result<(), String>> {
     let arg = |i: usize| args.get(i).map(String::as_str);
     match arg(0)? {
         "--shoot" => Some(shoot::run(CaptureKind::parse(arg(1))?, args.iter().any(|a| a == "--from-menu"))),
-        "--notice" => Some(notice::run(arg(1)?)),
+        "--notice" => {
+            // Not as an error for the user: that would be another notice, which fails as well.
+            if let Err(e) = notice::run(arg(1)?) {
+                eprintln!("Blink: notice: {e}");
+            }
+            Some(Ok(()))
+        }
         "--popup" => Some(popup::run(arg(1)?)),
         "--history-copy" => Some(shoot::from_history(arg(1)?.parse().ok()?)),
         // For the packages: closes the tray icon before it is replaced or removed.
