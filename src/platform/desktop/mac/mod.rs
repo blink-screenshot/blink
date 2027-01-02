@@ -510,14 +510,19 @@ fn app_menu() {
 }
 
 /// Blink starts as an app without a menu bar. One that gets windows later only has its own shown
-/// when the menu bar is drawn anew.
-fn show_menu_bar() {
-    let Some(mtm) = MainThreadMarker::new() else { return };
+/// when the menu bar is drawn anew. False: not yet, it is not the active app.
+fn show_menu_bar() -> bool {
+    let Some(mtm) = MainThreadMarker::new() else { return true };
     let app = NSApplication::sharedApplication(mtm);
-    if app.activationPolicy() == NSApplicationActivationPolicy::Regular && app.isActive() {
-        NSMenu::setMenuBarVisible(false, mtm);
-        NSMenu::setMenuBarVisible(true, mtm);
+    if app.activationPolicy() != NSApplicationActivationPolicy::Regular {
+        return true;
     }
+    if !app.isActive() {
+        return false;
+    }
+    NSMenu::setMenuBarVisible(false, mtm);
+    NSMenu::setMenuBarVisible(true, mtm);
+    true
 }
 
 /// The keys every Mac window has. Small windows, like a pin, have no menu bar to get them from.
@@ -530,11 +535,26 @@ pub fn window_keys(ctx: &eframe::egui::Context) {
         "mac keys",
         std::sync::Arc::new(move |ui: &mut eframe::egui::Ui| {
             let ctx = ui.ctx().clone();
-            let late = start.elapsed().as_millis() > 250;
-            if !late {
+            if !shown.load(std::sync::atomic::Ordering::Relaxed) {
+                let late = start.elapsed().as_millis() > 250;
+                shown.store(late && show_menu_bar(), std::sync::atomic::Ordering::Relaxed);
                 ctx.request_repaint_after(std::time::Duration::from_millis(260));
-            } else if !shown.swap(true, std::sync::atomic::Ordering::Relaxed) {
-                show_menu_bar();
+            }
+            if std::env::var_os("BLINK_DEBUG").is_some() {
+                let (e, v) = ctx.input(|i| (i.events.clone(), i.viewport().events.clone()));
+                let keys: Vec<_> = e
+                    .iter()
+                    .filter(|e| {
+                        matches!(
+                            e,
+                            eframe::egui::Event::Key { .. }
+                                | eframe::egui::Event::Copy
+                                | eframe::egui::Event::WindowFocused(_)
+                        )
+                    })
+                    .collect();
+                let active = MainThreadMarker::new().map(|m| NSApplication::sharedApplication(m).isActive());
+                eprintln!("{:?} {keys:?} {v:?} active {active:?}", start.elapsed());
             }
             let pressed = |key| ctx.input_mut(|i| i.consume_key(Modifiers::COMMAND, key));
             if pressed(Key::W) || pressed(Key::Q) {
