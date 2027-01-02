@@ -99,7 +99,7 @@ jobs:
         run: |
           mkdir -p ~/.local/bin
           tar -xzf dist/Blink-linux-x86_64.tar.gz -C ~/.local/bin blink
-          ./tools/smoke_linux.sh ~/.local/bin/blink
+          ./tools/smoke_linux.sh ~/.local/bin/blink target/smoke dist/Blink-linux-x86_64.tar.gz
 
       - name: Report sizes
         run: |

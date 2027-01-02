@@ -324,7 +324,8 @@ impl eframe::App for Card {
             .stroke(egui::Stroke::new(1.0_f32, pal().border))
             .inner_margin(egui::Margin::same(14));
         let shown = frame.show(ui, |ui| {
-            ui.set_width(WIDTH - 28.0);
+            // Both margins and both edges.
+            ui.set_width(WIDTH - 30.0);
             ui.spacing_mut().item_spacing.y = 6.0;
             ui.horizontal_top(|ui| {
                 let title = RichText::new(&self.notice.title).color(pal().text).size(14.0);

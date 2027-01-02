@@ -171,6 +171,13 @@ fn main() {
         },
         Some("--record-test") => platform::record_test(),
         Some("--update") => update_ui::run(),
+        // Updates this copy from a downloaded file, as the update window does. For testing a
+        // release before it is promoted (on Windows: run its installer with /S /RESTART).
+        #[cfg(not(windows))]
+        Some("--install-update") => match arg(1) {
+            Some(p) => update::install(std::path::Path::new(p)),
+            None => Err(i18n::t("Missing file path.").into()),
+        },
         Some("--welcome") => welcome_ui::run(),
         // `Blink --capture [region|window|screen|...]`: for scripts, launchers and keys of
         // other apps. A running tray takes the capture; otherwise Blink starts with it.

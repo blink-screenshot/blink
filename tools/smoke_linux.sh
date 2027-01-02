@@ -1,16 +1,17 @@
 #!/usr/bin/env bash
 # Tries a built Blink for real on a virtual X11 screen: hotkey, overlay, clipboard, windows.
 #
-#     ./tools/smoke_linux.sh target/release/Blink [folder for pictures]
+#     ./tools/smoke_linux.sh target/release/Blink [folder for pictures] [.tar.gz to update from]
 #
 # Needs xvfb, openbox, dbus, xdotool, xclip and imagemagick.
 set -euo pipefail
 blink=$(realpath "$1")
 out=$(mkdir -p "${2:-target/smoke}" && realpath "${2:-target/smoke}")
+archive=${3:+$(realpath "$3")}
 
 if [ -z "${BLINK_SMOKE_BUS:-}" ]; then
     export BLINK_SMOKE_BUS=1
-    exec dbus-run-session -- "$0" "$blink" "$out"
+    exec dbus-run-session -- "$0" "$blink" "$out" ${archive:+"$archive"}
 fi
 
 home=$(mktemp -d)
@@ -66,5 +67,17 @@ pids="$pids $!"
 wait_for 30 "settings window" xdotool search --name 'Blink.*[Ss]ettings'
 sleep 2
 import -window root "$out/settings.png"
+
+if [ -n "$archive" ]; then
+    before=$(stat -c %i "$blink")
+    cp "$archive" "$home/update.tar.gz"
+    "$blink" --install-update "$home/update.tar.gz"
+    [ "$(stat -c %i "$blink")" != "$before" ] || { echo "FAILED: the update is in place" >&2; exit 1; }
+    echo "ok: the update is in place"
+    xclip -selection clipboard -i /dev/null
+    sleep 1
+    xdotool mousemove 200 200 key shift+Print
+    wait_for 20 "after the update: a hotkey works" size 1280x800
+fi
 "$blink" --quit
 echo "All good."
