@@ -527,6 +527,11 @@ fn show_menu_bar() -> bool {
 
 /// The keys every Mac window has. Small windows, like a pin, have no menu bar to get them from.
 pub fn window_keys(ctx: &eframe::egui::Context) {
+    // Once per window: the settings set up their look again when the theme changes.
+    let id = eframe::egui::Id::unique("mac keys");
+    if ctx.data_mut(|d| std::mem::replace(d.get_temp_mut_or_default::<bool>(id), true)) {
+        return;
+    }
     app_menu();
     let start = std::time::Instant::now();
     let shown = std::sync::atomic::AtomicBool::new(false);
@@ -539,22 +544,6 @@ pub fn window_keys(ctx: &eframe::egui::Context) {
                 let late = start.elapsed().as_millis() > 250;
                 shown.store(late && show_menu_bar(), std::sync::atomic::Ordering::Relaxed);
                 ctx.request_repaint_after(std::time::Duration::from_millis(260));
-            }
-            if std::env::var_os("BLINK_DEBUG").is_some() {
-                let (e, v) = ctx.input(|i| (i.events.clone(), i.viewport().events.clone()));
-                let keys: Vec<_> = e
-                    .iter()
-                    .filter(|e| {
-                        matches!(
-                            e,
-                            eframe::egui::Event::Key { .. }
-                                | eframe::egui::Event::Copy
-                                | eframe::egui::Event::WindowFocused(_)
-                        )
-                    })
-                    .collect();
-                let active = MainThreadMarker::new().map(|m| NSApplication::sharedApplication(m).isActive());
-                eprintln!("{:?} {keys:?} {v:?} active {active:?}", start.elapsed());
             }
             let pressed = |key| ctx.input_mut(|i| i.consume_key(Modifiers::COMMAND, key));
             if pressed(Key::W) || pressed(Key::Q) {

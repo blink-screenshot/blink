@@ -172,6 +172,17 @@ wait_for 10 "the editor copies with Cmd+C" taller 1150
 press 13 cmd
 wait_for 8 "Cmd+W closes the editor" gone scrolled.png
 
+# With a drawing that is not saved, it asks first.
+"$blink" "$out/scrolled.png" &
+sleep 4
+cliclick dd:440,300 w:100 dm:500,400 w:100 dm:560,480 w:100 du:560,480
+sleep 1
+press 12 cmd
+sleep 2
+shot unsaved
+if running scrolled.png; then ok "Cmd+Q asks about unsaved work"; else no "Cmd+Q asks about unsaved work"; fi
+pkill -f scrolled.png
+
 before=$(stat -f %i "$app")
 cp dist/Blink-macOS.dmg /tmp/update.dmg
 "$blink" --install-update /tmp/update.dmg

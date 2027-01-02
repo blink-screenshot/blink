@@ -488,6 +488,8 @@ impl EditorApp {
     fn new(cc: &eframe::CreationContext<'_>, img: RgbaImage) -> Self {
         let fonts = Fonts::load();
         ui::setup_style(&cc.egui_ctx, &fonts);
+        #[cfg(target_os = "macos")]
+        crate::platform::window_keys(&cc.egui_ctx);
         let config = Config::load();
         let prefs = EditorPrefs::load();
         let mut styles = default_styles();
