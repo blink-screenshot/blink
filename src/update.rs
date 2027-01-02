@@ -285,7 +285,7 @@ mod tests {
         // The other systems: their own file, or none when a package installed this copy.
         let portable = parse_release(json, &Target::File("Blink-portable.exe")).unwrap();
         assert_eq!(portable.asset.unwrap().id, 1);
-        assert!(parse_release(json, &Target::File("Blink-x86_64.AppImage")).is_err());
+        assert!(parse_release(json, &Target::File("Blink-linux-x86_64.tar.gz")).is_err());
         assert_eq!(parse_release(json, &Target::None).unwrap().asset, None);
     }
 

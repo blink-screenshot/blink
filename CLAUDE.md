@@ -1,6 +1,6 @@
 # Working agreements for Claude
 
-Blink is a public, open-source (GPL-3.0-or-later) screenshot tool for Windows, written in Rust.
+Blink is a public, open-source (GPL-3.0-or-later) screenshot tool for Windows, macOS and Linux, written in Rust.
 Repository: `blink-screenshot/blink`. Website: `site/`, published to GitHub Pages. Read
 `docs/DEVELOPMENT.md` for the architecture and the release process before larger changes.
 
@@ -21,8 +21,8 @@ Repository: `blink-screenshot/blink`. Website: `site/`, published to GitHub Page
 
 ## Code
 
-- Run `cargo fmt` and `cargo test` before committing. Tests also run on Linux; capture, tray and hotkeys are Windows-only (`src/platform/win/`).
+- Run `cargo fmt` and `cargo test` before committing. Tests run on Windows, macOS and Linux. What talks to the system is in `src/platform/win/` and in `src/platform/desktop/` (macOS and Linux); `docs/PLATFORMS.md` says what works where. Screen recording is Windows-only.
 - Every user-visible text goes through `t("...")`, with a translation in every table: `src/i18n_nl.rs`, `i18n_de.rs`, `i18n_fr.rs`, `i18n_es.rs`, `i18n_pt.rs` (Brazilian Portuguese) and `i18n_tr.rs`; a test fails if one is missing.
 - Colours come from `src/theme.rs` only.
 - After changing dependencies, run `python tools/third_party_notices.py`; CI fails if `THIRD-PARTY-NOTICES.md` is out of date.
-- Keep claims on the website and in the README true: check them against the code (counts of backgrounds, devices, emoji, capture modes) when features change.
+- Keep claims on the website and in the README true: check them against the code (counts of backgrounds, devices, emoji, capture modes, what works on which system) when features change.

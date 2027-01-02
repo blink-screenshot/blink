@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Builds dist/Blink-x86_64.AppImage and dist/Blink-amd64.deb. Needs squashfs-tools, dpkg and
-# curl. Build on the oldest Ubuntu to support: the result needs at least its glibc.
+# Builds dist/Blink-linux-x86_64.tar.gz and dist/Blink-amd64.deb. Needs dpkg. Build on the
+# oldest Ubuntu to support: the result needs at least its glibc.
 #
 #     ./tools/package_linux.sh
 set -euo pipefail
@@ -8,16 +8,20 @@ cd "$(dirname "$0")/.."
 
 version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
 id=io.github.blink_screenshot.Blink
-# What an AppImage starts with: it mounts the rest of the file and runs it.
-runtime_url=https://github.com/AppImage/type2-runtime/releases/download/@TAG@/runtime-x86_64
-runtime_sha256=@SHA@
 
 cargo build --release
 stage=target/linux
 rm -rf "$stage"
 mkdir -p dist
 
-# The files both packages have, below $1.
+# ---- .tar.gz: Blink is one program, which adds itself to the app menu
+dir=$stage/tar
+install -Dm755 target/release/Blink "$dir/blink"
+install -m644 LICENSE THIRD-PARTY-NOTICES.md "$dir"
+tar -C "$dir" --owner=0 --group=0 --numeric-owner -cf - blink LICENSE THIRD-PARTY-NOTICES.md | gzip -9 > dist/Blink-linux-x86_64.tar.gz
+
+# ---- .deb
+# The files of the package, below $1.
 files() {
     install -Dm755 target/release/Blink "$1/usr/bin/blink"
     install -Dm644 "packaging/linux/$id.desktop" "$1/usr/share/applications/$id.desktop"
@@ -27,24 +31,6 @@ files() {
     install -Dm644 LICENSE "$1/usr/share/doc/blink-screenshot/LICENSE"
 }
 
-# ---- AppImage
-dir=$stage/Blink.AppDir
-files "$dir"
-ln -s usr/bin/blink "$dir/AppRun"
-cp "packaging/linux/$id.desktop" "$dir/$id.desktop"
-cp assets/blink.png "$dir/$id.png"
-ln -s "$id.png" "$dir/.DirIcon"
-runtime=target/appimage-runtime-${runtime_sha256:0:12}
-if [ ! -f "$runtime" ]; then
-    curl -fsSL --retry 3 -o "$runtime.part" "$runtime_url"
-    echo "$runtime_sha256  $runtime.part" | sha256sum -c -
-    mv "$runtime.part" "$runtime"
-fi
-mksquashfs "$dir" "$stage/app.squashfs" -root-owned -noappend -comp zstd -Xcompression-level 19 -no-progress -quiet
-cat "$runtime" "$stage/app.squashfs" > dist/Blink-x86_64.AppImage
-chmod +x dist/Blink-x86_64.AppImage
-
-# ---- .deb
 deb=$stage/deb
 files "$deb"
 mv "$deb/usr/share/doc/blink-screenshot/LICENSE" "$deb/usr/share/doc/blink-screenshot/copyright"

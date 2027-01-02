@@ -15,7 +15,7 @@ mod wayland;
 mod x11;
 
 pub use clip::{copy_extract, copy_image, copy_text};
-pub use install::{autostart_by_default, install_update, register_app, set_autostart, update_target};
+pub use install::{autostart_by_default, install_update, leave_terminal, register_app, set_autostart, update_target};
 pub use notify::notify;
 pub use ocr::{ocr_engine, open_language_settings};
 pub use tray::run;
@@ -313,15 +313,10 @@ pub fn set_opacity(window: isize, alpha: u8) {
 
 // ---- the desktop -------------------------------------------------------------------------------------
 
-/// Starts a program of the system, without what an AppImage set for Blink itself.
+/// A program of the system, apart from Blink.
 fn system_command(program: &str) -> Command {
     let mut c = Command::new(program);
     c.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
-    if std::env::var_os("APPIMAGE").is_some() {
-        for v in ["LD_LIBRARY_PATH", "APPIMAGE", "APPDIR", "ARGV0", "OWD"] {
-            c.env_remove(v);
-        }
-    }
     c
 }
 

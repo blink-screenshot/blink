@@ -8,7 +8,16 @@ cargo build --release            # on Windows: target\release\Blink.exe
 makensis /DVERSION=1.1.3 /DEXE=..\target\release\Blink.exe installer\blink.nsi
 ```
 
-Cross-compiling from Linux works too (needs mingw-w64 and NSIS):
+On a Mac and on Linux the same commands build the whole app (`target/release/Blink`). The packages:
+
+```
+./tools/package_linux.sh         # dist/Blink-linux-x86_64.tar.gz and dist/Blink-amd64.deb
+./tools/package_mac.sh           # dist/Blink-macOS.dmg, for Apple silicon and Intel
+```
+
+Building on Linux needs nothing but Rust; the X11, Wayland and OpenGL libraries are loaded when Blink runs. A package needs at least the glibc of the machine that built it, so CI uses the oldest Ubuntu that Blink supports.
+
+Cross-compiling the Windows version from Linux works too (needs mingw-w64 and NSIS):
 
 ```
 rustup target add x86_64-pc-windows-gnu
@@ -16,9 +25,9 @@ cargo build --release --target x86_64-pc-windows-gnu
 makensis -DVERSION=1.1.3 -DEXE=../target/x86_64-pc-windows-gnu/release/Blink.exe installer/blink.nsi
 ```
 
-The editor and the settings window also run on Linux (`Blink --open image.png`), which is handy for development. Capturing, the tray and hotkeys are Windows-only. All tests run on Linux, and CI runs them on both Windows and Linux.
+CI runs the tests on Windows, macOS and Linux, and then tries the packages for real: `tools/smoke_linux.sh` (on a virtual X11 screen) and `tools/smoke_mac.sh` start the installed app, make captures with the mouse and the keyboard and look at the clipboard. Their pictures are in the artifacts `smoke-linux` and `smoke-macos` of each run. `cargo check --target aarch64-apple-darwin` checks the macOS code on any computer.
 
-Useful preview commands (they write PNGs, no Windows needed):
+Useful preview commands (they write PNGs):
 
 | Command | Writes |
 |---|---|
@@ -34,27 +43,29 @@ On Windows, `Blink --record-test` records three seconds of the monitor under the
 
 ## Releasing
 
-`main` holds every version; each version has a tag (`v1.0.0`, ...) and a GitHub release with the installer. [CHANGELOG.md](../CHANGELOG.md) describes every version, grouped in *New features*, *Improvements* and *Bug fixes*.
+`main` holds every version; each version has a tag (`v1.0.0`, ...) and a GitHub release with the downloads. [CHANGELOG.md](../CHANGELOG.md) describes every version, grouped in *New features*, *Improvements* and *Bug fixes*.
 
 1. Set `version` in `Cargo.toml` (new features: `x.y+1.0`, only fixes: `x.y.z+1`).
 2. Add a section `## [x.y.z] - date` at the top of `CHANGELOG.md`.
 3. Merge to `main`. The Build workflow publishes `vx.y.z` as a **pre-release**: no user gets it yet.
-4. Test the pre-release: download `Blink-Setup-x.y.z.exe` from its release page, run it over the previous version (also silently, as the updater does: `Blink-Setup-x.y.z.exe /S /RESTART`), and check that Blink starts again and works.
+4. Test the pre-release: download `Blink-Setup-x.y.z.exe` from its release page, run it over the previous version (also silently, as the updater does: `Blink-Setup-x.y.z.exe /S /RESTART`), and check that Blink starts again and works. Do the same with `Blink-macOS.dmg` on a Mac and with the .tar.gz or the .deb on Linux.
 5. **Actions > Promote > Run workflow** (leave the version empty for the newest pre-release). From then on the in-app updater offers it to everyone.
 
-In step 3 the Build workflow sees a version in `CHANGELOG.md` without a tag, tags `vx.y.z` on `main`, builds the installer and the portable exe, and publishes the pre-release with the notes from `CHANGELOG.md` (users see them in the update window and in Settings > Updates > What's new). Each release has the installer twice: `Blink-Setup-x.y.z.exe` and `Blink-Setup.exe`, so `releases/latest/download/Blink-Setup.exe` always points to the newest promoted version. After only editing the text of `CHANGELOG.md`: **Actions > Build > Run workflow** on `main`; that updates the notes but never changes which release is latest.
+In step 3 the Build workflow sees a version in `CHANGELOG.md` without a tag, tags `vx.y.z` on `main`, builds everything for Windows, macOS and Linux, and publishes the pre-release with the notes from `CHANGELOG.md` (users see them in the update window and in Settings > Updates > What's new). Each release has the installer twice: `Blink-Setup-x.y.z.exe` and `Blink-Setup.exe`, so `releases/latest/download/Blink-Setup.exe` always points to the newest promoted version. The files for macOS and Linux have no version in their name for the same reason: `Blink-macOS.dmg`, `Blink-linux-x86_64.tar.gz`, `Blink-amd64.deb`. The updater looks for these exact names. After only editing the text of `CHANGELOG.md`: **Actions > Build > Run workflow** on `main`; that updates the notes but never changes which release is latest.
 
 **Skipped versions.** The update window shows the notes of the one release it offers, so the notes of a release hold everything that is new since the previous *promoted* release: promote 1.3.3 while 1.3.0 to 1.3.2 were never promoted, and its notes list 1.3.3, 1.3.2, 1.3.1 and 1.3.0, each under its own heading (`tools/release_notes.py`). A release right after a promoted one has only its own section. The Build workflow (after every push to `main`) and the Promote workflow keep the notes of every release in step (`tools/sync_release_notes.sh`), so promoting the newest pre-release is enough: the ones before it need not be promoted.
 
 **Rolling back.** If a promoted version turns out bad: **Actions > Promote** with the previous version and *rollback* checked. The previous version becomes latest again and the bad one a pre-release, so nobody else gets it. Users who already updated keep it (the updater never downgrades): fix it in a new patch version.
 
-The product page in `site/` is published to GitHub Pages by `.github/workflows/pages.yml` whenever `site/` changes on `main`.
+The product page in `site/` is published to GitHub Pages by `.github/workflows/pages.yml` whenever `site/` changes on `main`, and after every promotion. It waits when a download the page links to is not in the latest release yet: a page with a new download goes online when the version that has it is promoted.
 
 After changing dependencies, run `python tools/third_party_notices.py` to regenerate `THIRD-PARTY-NOTICES.md`; CI fails when it is out of date.
 
 ## How updates work
 
 Once a day (and via the tray icon > *Check for updates*) Blink asks the GitHub API for the latest release of `update::REPO` (pre-releases are never offered). If there is a newer one, a notification shows; clicking it shows what is new, with **Install**. Blink downloads the installer, checks the SHA-256 that GitHub reports for the asset, and runs it silently over the current version (`Blink-Setup-x.y.z.exe /S /RESTART`). The installer is started from the download thread: Windows scans a new, unsigned exe before it starts, which can take seconds, and on the UI thread that made the window show "Not responding". Settings and the "start with Windows" choice stay as they were. *Skip this version* skips one version; the check can be switched off in Settings.
+
+On a Mac the download is the disk image: Blink copies the app next to the current one, checks its signature and lets them change places. On Linux the program from the .tar.gz replaces its own file. A copy installed by a package manager does not update itself: it links to the release page. Every release must therefore have all three files; `promote.yml` checks that.
 
 The repository is public, so the check needs no token or account. GitHub allows 60 unauthenticated API requests per hour per IP address; one check a day per PC stays far below that, also behind a shared office connection.
 
@@ -71,6 +82,18 @@ The repository is public, so the check needs no token or account. GitHub allows 
 - **Keys are filtered before they are written.** With *Shortcuts and clicks only*, typing (Shift + letter, AltGr characters, Space) never reaches the event log; only *All keys* looks up what a key types. The keyboard hook is not even installed when keys are off.
 - **The recorder is its own process** (`Blink --record <dir>`), like the editor: a crash costs one recording, never the tray, and the tray never loads Direct3D or Media Foundation. The tray only picks the area (the overlay's Record mode), starts the recorder, shows a red dot and passes "stop" on.
 
+## macOS and Linux
+
+[PLATFORMS.md](PLATFORMS.md) lists what works where. Both share `src/platform/desktop/`, with the part that talks to the system in `mac/` or `linux/` behind the name `sys`. `platform::caps()` says what a system can do; the interface hides the rest.
+
+- **One process per task.** The tray process stays small and starts another Blink for everything else: `--shoot` for a capture, `--notice` for a notification, `--popup` for a menu at the mouse. They talk over a Unix socket (`ipc.rs`), which also keeps Blink to one tray process.
+- **Desk pixels.** Windows and X11 have one plane of physical pixels; macOS and Wayland place screens in scaled points. `desk.rs` puts every screen at its position times the largest scale, so each keeps its own pixels 1:1 and they never overlap.
+- **The overlay** is one winit window per screen with a picture drawn on the CPU (softbuffer), for the same reason as on Windows: it is there at once, without OpenGL. What happens in it (`overlay/state.rs`) knows nothing of windows and is tested.
+- **macOS** uses Core Graphics for pixels and the window list, Vision for text, and `tray-icon` and `global-hotkey` for the menu bar and the hotkeys.
+- **Linux** talks to the X server directly (`x11rb`). On Wayland the picture comes from the Screenshot portal and the hotkeys from the GlobalShortcuts portal. What was copied is kept available by a small process (`--hold-clipboard`) until something else is copied: on Linux the clipboard is empty once the app that filled it ends.
+
+**Signing the Mac app.** `tools/package_mac.sh` signs "ad hoc" unless `MAC_SIGN_IDENTITY` names a certificate in the keychain. Ad hoc means: Gatekeeper refuses the app the first time, and macOS forgets its permissions at every update. A Developer ID certificate (from the Apple Developer Program, paid per year) with notarization solves both.
+
 ## Code overview
 
 | File | Contents |
@@ -80,7 +103,7 @@ The repository is public, so the check needs no token or account. GitHub allows 
 | `src/capture_bar.rs` | the mode bar of the overlay (portable, previewable) |
 | `src/platform/win/capture.rs` | screen capture (GDI), window enumeration, DWM bounds |
 | `src/hdr.rs`, `src/platform/win/hdr.rs` | experimental HDR screenshots: which monitors have HDR on, reading them as scRGB (DXGI) and tone mapping to 8-bit sRGB (tested); `%LOCALAPPDATA%\Blink\hdr.log` says what happened per monitor |
-| `src/platform/win/scroll.rs` | scrolling capture |
+| `src/scroll.rs`, `src/platform/win/scroll.rs` | scrolling capture: the steps, and the mouse wheel and pixels of Windows |
 | `src/stitch.rs` | stitching scroll frames (tested) |
 | `src/ocr.rs`, `src/platform/win/ocr.rs` | reading text: the Windows OCR engine, enlarging small text, reading tall images in bands, selecting words / lines / paragraphs (tested) |
 | `src/naming.rs` | file names and folders from the pattern in Settings > Output: variables, folders, the counter, cleaning names Windows refuses, the newest file for *Open folder* (tested) |
@@ -110,7 +133,11 @@ The repository is public, so the check needs no token or account. GitHub allows 
 | `src/emoji.rs`, `assets/emoji/` | emoji stamps (Twemoji, CC-BY 4.0), rendered with resvg |
 | `src/update.rs`, `src/update_ui.rs`, `src/changelog.rs` | updates via GitHub Releases, What's new |
 | `src/platform/win/http.rs` | HTTPS via WinHTTP (system proxy and certificates) |
-| `src/platform/other.rs` | stand-ins for non-Windows builds |
+| `src/platform/desktop/` | macOS and Linux, what both share: `resident` (tray process), `shoot` (one capture), `overlay/`, `popup` and `notice` (menus and notifications), `desk` (screens and pixels, tested), `ipc` |
+| `src/platform/desktop/mac/` | macOS: screens, windows and permissions (`mod`), menu bar and hotkeys (`app`), Vision (`ocr`), login item and updates (`install`) |
+| `src/platform/desktop/linux/` | Linux: `x11`, `wayland`, `portal`, `tray`, `keys`, `notify`, `clip`, Tesseract (`ocr`), app menu, autostart and updates (`install`) |
+| `packaging/` | the `Info.plist` and icon of the Mac app, the `.desktop` file and the package description for Linux |
+| `tools/package_mac.sh`, `tools/package_linux.sh` | build the disk image, the .tar.gz and the .deb |
 | `installer/blink.nsi` | NSIS installer |
 | `tools/make_icon.py` | builds the app icon and tray icon |
 | `tools/third_party_notices.py` | generates `THIRD-PARTY-NOTICES.md` |

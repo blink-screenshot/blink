@@ -1,5 +1,5 @@
 //! Blink in the desktop: its entry in the app menu, starting with the session, and updating
-//! itself (the AppImage).
+//! itself (a copy from the `.tar.gz`, which is nothing but the program).
 
 use super::super::{ipc, make_private};
 use super::APP_ID;
@@ -7,20 +7,32 @@ use crate::i18n::tf;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-/// The AppImage this runs from.
-fn appimage() -> Option<PathBuf> {
-    std::env::var_os("APPIMAGE").map(PathBuf::from).filter(|p| p.is_file())
-}
-
 /// What starts this copy of Blink.
 fn program() -> Option<PathBuf> {
-    appimage().or_else(|| super::super::own_exe())
+    super::super::own_exe()
 }
 
 /// Installed by a package of the distribution.
 fn packaged() -> bool {
-    std::env::current_exe().is_ok_and(|e| e.starts_with("/usr") || e.starts_with("/opt") || e.starts_with("/nix"))
-        && appimage().is_none()
+    std::env::current_exe().is_ok_and(|e| ["/usr", "/opt", "/nix", "/app"].iter().any(|d| e.starts_with(d)))
+}
+
+/// In a folder Cargo builds in: a copy of someone who works on Blink.
+fn in_build_folder() -> bool {
+    program().is_some_and(|p| p.with_file_name(".cargo-lock").exists())
+}
+
+/// Started by hand in a terminal: goes on apart from it, so closing the terminal does not end
+/// Blink. True when another process took over.
+pub fn leave_terminal() -> bool {
+    use std::io::IsTerminal;
+    use std::os::unix::process::CommandExt;
+    if !std::io::stdin().is_terminal() || in_build_folder() {
+        return false;
+    }
+    let Some(program) = program() else { return false };
+    let mut c = super::system_command(&program.to_string_lossy());
+    c.args(std::env::args_os().skip(1)).process_group(0).spawn().is_ok()
 }
 
 /// A path as the `Exec` line of a `.desktop` file wants it.
@@ -73,7 +85,7 @@ fn autostart_file() -> Option<PathBuf> {
 
 /// On for a copy that is there to stay; off for one from a build folder.
 pub fn autostart_by_default() -> bool {
-    packaged() || appimage().is_some()
+    !in_build_folder()
 }
 
 pub fn set_autostart(enabled: bool) -> Result<(), String> {
@@ -95,20 +107,18 @@ pub fn set_autostart(enabled: bool) -> Result<(), String> {
 
 /// The file of a release this copy updates itself with. `None`: it does not (a package does).
 pub fn update_target() -> Option<&'static str> {
-    appimage().map(|_| "Blink-x86_64.AppImage")
+    (!packaged() && !in_build_folder()).then_some("Blink-linux-x86_64.tar.gz")
 }
 
-/// Puts the new AppImage in the place of this one and starts it. Open editor windows go on with
-/// the old one until they are closed.
+/// Puts the program in the new `.tar.gz` in the place of this one and starts it. Open editor
+/// windows go on with the old one until they are closed.
 pub fn install_update(new: &Path) -> Result<(), String> {
-    use std::os::unix::fs::PermissionsExt;
-    let target = appimage().ok_or("no AppImage")?;
+    let target = program().ok_or("no program")?;
     let fail = |e: std::io::Error| tf("Cannot write {1}: {0}", &[&e, &target.display()]);
     // Next to it first: replacing it is then one step that cannot stop halfway.
     let part = target.with_extension(format!("{}.new", std::process::id()));
     let put = || -> std::io::Result<()> {
-        std::fs::copy(new, &part)?;
-        std::fs::set_permissions(&part, std::fs::Permissions::from_mode(0o755))?;
+        unpack(new, &part)?;
         std::fs::rename(&part, &target)
     };
     if let Err(e) = put() {
@@ -128,15 +138,44 @@ pub fn install_update(new: &Path) -> Result<(), String> {
     Ok(())
 }
 
+/// Writes the program in a `.tar.gz` of a release to `to`.
+fn unpack(archive: &Path, to: &Path) -> std::io::Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    let file = std::fs::File::create(to)?;
+    let status = std::process::Command::new("tar").arg("-xzOf").arg(archive).arg("blink").stdout(file).status()?;
+    if !status.success() || !std::fs::read(to)?.starts_with(b"\x7fELF") {
+        return Err(std::io::Error::other("no program in the download"));
+    }
+    std::fs::set_permissions(to, std::fs::Permissions::from_mode(0o755))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn the_menu_entry_starts_this_copy() {
-        let e = entry(Path::new("/home/me/My Apps/Blink $1 100%.AppImage"));
-        assert!(e.contains("\nExec=\"/home/me/My Apps/Blink \\\\$1 100%%.AppImage\" %f\n"), "{e}");
+        let e = entry(Path::new("/home/me/My Apps/Blink $1 100%"));
+        assert!(e.contains("\nExec=\"/home/me/My Apps/Blink \\\\$1 100%%\" %f\n"), "{e}");
         assert!(e.contains(" --capture region\n"), "{e}");
         assert!(!e.contains("Exec=blink"), "{e}");
+    }
+
+    #[test]
+    fn an_update_is_the_program_from_the_archive() {
+        let dir = std::env::temp_dir().join(format!("blink-unpack-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let pack = |data: &[u8]| {
+            std::fs::write(dir.join("blink"), data).unwrap();
+            let tar = std::process::Command::new("tar").args(["-czf", "a.tar.gz", "blink"]).current_dir(&dir).status();
+            assert!(tar.unwrap().success());
+            unpack(&dir.join("a.tar.gz"), &dir.join("new"))
+        };
+        pack(b"\x7fELF and the rest").unwrap();
+        assert_eq!(std::fs::read(dir.join("new")).unwrap(), b"\x7fELF and the rest");
+        assert!(pack(b"<html>not found</html>").is_err());
+        std::fs::write(dir.join("a.tar.gz"), b"broken").unwrap();
+        assert!(unpack(&dir.join("a.tar.gz"), &dir.join("new")).is_err());
+        std::fs::remove_dir_all(&dir).ok();
     }
 }

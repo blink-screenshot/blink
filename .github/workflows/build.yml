@@ -2,8 +2,8 @@ name: Build
 
 # Every push builds and tests Blink (installer as artifact). A push to main also releases every
 # version from CHANGELOG.md that has no tag yet: the current version is tagged on main as it
-# is, older ones on the commit that set them in Cargo.toml. Each is built and published as a
-# PRE-release with the installer. The in-app updater and releases/latest ignore pre-releases,
+# is, older ones on the commit that set them in Cargo.toml. Each is built for Windows, macOS
+# and Linux and published as a PRE-release. The in-app updater and releases/latest ignore pre-releases,
 # so nobody gets it until it is promoted with the Promote workflow (promote.yml).
 # Releasing is therefore: bump the version, add its CHANGELOG.md section, merge to main,
 # install and test the pre-release, then run Actions > Promote.
@@ -82,18 +82,8 @@ jobs:
       - name: Install tools
         run: |
           sudo apt-get update -q
-          sudo apt-get install -qy --no-install-recommends squashfs-tools desktop-file-utils \
+          sudo apt-get install -qy --no-install-recommends desktop-file-utils \
             xvfb openbox dbus xdotool xclip x11-xserver-utils imagemagick libgl1-mesa-dri libegl1
-
-      - name: TEMPORARY find runtime
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh api repos/AppImage/type2-runtime/releases --jq '.[]|[.tag_name,.published_at,(.assets[]|select(.name=="runtime-x86_64")|.digest)]|@tsv'
-          tag=$(gh api repos/AppImage/type2-runtime/releases --jq '[.[]|select(.tag_name!="continuous")][0].tag_name // "continuous"')
-          sha=$(curl -fsSL https://github.com/AppImage/type2-runtime/releases/download/$tag/runtime-x86_64 | sha256sum | cut -d" " -f1)
-          echo "PIN $tag $sha"
-          sed -i "s/@TAG@/$tag/; s/@SHA@/$sha/" tools/package_linux.sh
 
       - name: Build packages
         run: |
@@ -105,8 +95,11 @@ jobs:
           sudo apt-get install -qy ./dist/Blink-amd64.deb
           ./tools/smoke_linux.sh /usr/bin/blink
 
-      - name: Try the AppImage
-        run: APPIMAGE_EXTRACT_AND_RUN=1 ./tools/smoke_linux.sh dist/Blink-x86_64.AppImage
+      - name: Unpack the .tar.gz and try it
+        run: |
+          mkdir -p ~/.local/bin
+          tar -xzf dist/Blink-linux-x86_64.tar.gz -C ~/.local/bin blink
+          ./tools/smoke_linux.sh ~/.local/bin/blink
 
       - name: Report sizes
         run: |
@@ -208,9 +201,71 @@ jobs:
           echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
           echo "$matrix"
 
-  release:
+  # The files for Linux and macOS of each version to release. Versions before 1.9.0 had none.
+  release-linux:
     needs: plan
     if: needs.plan.outputs.matrix != '[]'
+    runs-on: ubuntu-22.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJson(needs.plan.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ matrix.sha }}
+
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable branch
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+
+      - name: Build packages
+        if: hashFiles('tools/package_linux.sh') != ''
+        run: ./tools/package_linux.sh
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-linux-${{ matrix.version }}
+          path: dist/*
+          if-no-files-found: ignore
+
+  release-macos:
+    needs: plan
+    if: needs.plan.outputs.matrix != '[]'
+    runs-on: macos-15
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJson(needs.plan.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ matrix.sha }}
+
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable branch
+        with:
+          targets: aarch64-apple-darwin, x86_64-apple-darwin
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+
+      - name: Build the app
+        if: hashFiles('tools/package_mac.sh') != ''
+        run: ./tools/package_mac.sh
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-macos-${{ matrix.version }}
+          path: dist/*
+          if-no-files-found: ignore
+
+  # Builds the Windows files and publishes the release with those of every system at once: a
+  # version that misses one is not released.
+  release:
+    needs: [plan, release-linux, release-macos]
+    if: needs.plan.outputs.matrix != '[]'
+    permissions:
+      contents: write
+      actions: read
     runs-on: windows-latest
     strategy:
       fail-fast: false
@@ -258,13 +313,30 @@ jobs:
           ' head/CHANGELOG.md > dist/notes.md
           cat dist/notes.md
 
+      - name: Files for Linux and macOS
+        if: hashFiles('tools/package_linux.sh') != ''
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          for system in linux macos; do
+            gh run download "$GITHUB_RUN_ID" -n "release-$system-${{ matrix.version }}" -D dist
+          done
+          ls -l dist
+          test -f dist/Blink-macOS.dmg -a -f dist/Blink-linux-x86_64.tar.gz -a -f dist/Blink-amd64.deb
+
       - uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
         with:
           tag_name: v${{ matrix.version }}
           target_commitish: ${{ matrix.sha }}
           name: Blink ${{ matrix.version }}
           body_path: dist/notes.md
-          files: dist/*.exe
+          files: |
+            dist/*.exe
+            dist/*.dmg
+            dist/*.tar.gz
+            dist/*.deb
           # Users only get it after Actions > Promote (promote.yml).
           prerelease: true
           make_latest: false

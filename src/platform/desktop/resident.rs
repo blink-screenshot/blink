@@ -75,6 +75,10 @@ pub struct Resident {
 
 /// `capture`: a capture to start as soon as the tray runs (`Blink --capture`).
 pub fn run_resident(capture: Option<CaptureKind>) -> Result<(), String> {
+    #[cfg(target_os = "linux")]
+    if sys::leave_terminal() {
+        return Ok(());
+    }
     let Some(server) = ipc::claim()? else {
         // Already running: it takes the capture, or opens its settings. It may have started only
         // just now.

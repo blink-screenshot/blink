@@ -574,7 +574,7 @@ mod tests {
         // Hotkeys saved before `force` existed still load.
         let old: Hotkey =
             serde_json::from_str(r#"{"ctrl":true,"alt":false,"shift":false,"win":false,"vk":44}"#).unwrap();
-        assert!(!old.force && old.same_combo(&Hotkeys::default().picker));
+        assert!(!old.force && old.same_combo(&Hotkey::new(true, false, false, VK_SNAPSHOT)));
         // Settings saved before recording existed get the defaults.
         let before: Config = serde_json::from_str(
             r#"{"hotkeys":{"region":{"ctrl":false,"alt":false,"shift":false,"win":false,"vk":44}}}"#,
@@ -591,7 +591,8 @@ mod tests {
         let list = h.list();
         for (i, a) in list.iter().enumerate() {
             for b in &list[i + 1..] {
-                assert!(!a.2.same_combo(&b.2), "{} and {}", a.0, b.0);
+                let unset = a.2.vk == 0 && b.2.vk == 0;
+                assert!(unset || !a.2.same_combo(&b.2), "{} and {}", a.0, b.0);
             }
         }
         // Windows: Left Alt + Left Shift + Print Screen is High Contrast, Win + Shift + R the

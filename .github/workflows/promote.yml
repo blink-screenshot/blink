@@ -4,7 +4,7 @@ name: Promote
 # user, and releases/latest/download/Blink-Setup.exe (README, site) points to it.
 #
 # Before running this: install the pre-release (download it from its release page), check that
-# Blink starts and works, and check the update itself (install the previous version, then
+# Blink starts and works (on Windows, macOS and Linux), and check the update itself (install the previous version, then
 # update with the tray icon > Check for updates; that needs the version to be promoted, so
 # alternatively run the downloaded Blink-Setup-x.y.z.exe /S /RESTART over the previous one).
 #
@@ -66,6 +66,12 @@ jobs:
           assets=$(gh release view "$tag" --json assets --jq '.assets[].name')
           echo "$assets" | grep -qx "Blink-Setup-${tag#v}.exe" || { echo "::error::$tag has no Blink-Setup-${tag#v}.exe."; exit 1; }
           echo "$assets" | grep -qx "Blink-Setup.exe" || { echo "::error::$tag has no Blink-Setup.exe."; exit 1; }
+          # Since 1.9.0 the updater and the site also need the files for macOS and Linux.
+          if [ "$(printf '%s\n' 1.9.0 "${tag#v}" | sort -V | head -1)" = 1.9.0 ]; then
+            for file in Blink-macOS.dmg Blink-linux-x86_64.tar.gz Blink-amd64.deb; do
+              echo "$assets" | grep -qx "$file" || { echo "::error::$tag has no $file."; exit 1; }
+            done
+          fi
 
           latest=$(gh release view --json tagName --jq .tagName 2>/dev/null || true)
           echo "Current latest: ${latest:-none}. Promoting: $tag"

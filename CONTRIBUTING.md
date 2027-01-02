@@ -6,7 +6,7 @@ Thanks for wanting to help. Bug reports, ideas and pull requests are all welcome
 
 Open an [issue](https://github.com/blink-screenshot/blink/issues/new/choose) and include:
 
-- your Blink version (Settings > About) and Windows version
+- your Blink version (Settings > About) and your system: the Windows or macOS version, or the Linux distribution, desktop and whether it is X11 or Wayland
 - your monitor setup if it is about capturing (number of monitors, scaling per monitor)
 - what you did, what you expected, and what happened instead; a screenshot helps
 
@@ -22,16 +22,16 @@ You need a stable Rust toolchain ([rustup](https://rustup.rs)).
 
 ```
 cargo test
-cargo run --release              # on Windows: the full app in the tray
-cargo run --release -- --open some-image.png   # the editor only, also on Linux
+cargo run --release              # the full app in the tray
+cargo run --release -- --open some-image.png   # the editor only
 ```
 
-On Linux, the editor and every test work; capturing, the tray and hotkeys are Windows-only. [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) explains the architecture, the installer and the release process.
+This works on Windows, macOS and Linux. Screen recording is Windows only; [docs/PLATFORMS.md](docs/PLATFORMS.md) lists what each system can do. [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) explains the architecture, the packages and the release process.
 
 ## Pull requests
 
 - Keep a pull request to one change. Smaller is easier to review.
-- Run `cargo fmt` and `cargo test` before pushing. CI runs the tests on Windows and Linux.
+- Run `cargo fmt` and `cargo test` before pushing. CI runs the tests on Windows, macOS and Linux.
 - Every user-visible text goes through `t("...")`; add its translation to every table in `src/i18n_*.rs` (Dutch, German, French, Spanish, Portuguese, Turkish; a test fails when one is missing). If you do not speak one of them, say so in the pull request and a maintainer will add it.
 - If you change dependencies, run `python tools/third_party_notices.py`.
 - Describe user-visible changes in your pull request; the maintainer adds them to `CHANGELOG.md` at release time.

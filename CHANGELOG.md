@@ -1,6 +1,14 @@
 # Changelog
 
-All notable changes to Blink, per version. Every version is on [GitHub](https://github.com/blink-screenshot/blink/releases) with its installer; the release notes are taken from this file.
+All notable changes to Blink, per version. Every version is on [GitHub](https://github.com/blink-screenshot/blink/releases) with its downloads; the release notes are taken from this file.
+
+## [1.9.0] - 2027-01-02
+
+### New features
+
+- **Blink for macOS.** For macOS 12 and newer, on Apple silicon and Intel. Capture a region, a window, a screen or a whole scrolling page, copy text and tables off the screen, and use the same editor, redaction, backgrounds, mockups, pins and history as on Windows. Press `Cmd+Shift+2` to start. Blink is not notarized by Apple yet, so macOS stops it the first time: choose *Open Anyway* in *System Settings > Privacy & Security*.
+- **Blink for Linux.** For 64-bit Linux from Ubuntu 22.04, Debian 12 or Fedora 36, as a .deb package or a .tar.gz that works on any distribution. On X11 it does nearly everything the Windows version does. On Wayland it captures regions, screens and text; Wayland does not let an app see or scroll other windows, so snapping to windows and scrolling capture are not available there.
+- **What is still Windows only:** screen recording, capturing one pane inside a window, overriding a hotkey another app has taken, and dragging a screenshot out of the editor. These versions are new, so please [report](https://github.com/blink-screenshot/blink/issues/new/choose) what does not work on your computer.
 
 ## [1.8.2] - 2026-12-21
 

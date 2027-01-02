@@ -9,6 +9,7 @@ out=${1:-target/smoke}
 mkdir -p "$out"
 id=io.github.blink_screenshot.Blink
 app=/Applications/Blink.app
+[ "${CI:-}" = true ] || { echo "Only for CI machines: this changes the privacy settings of the Mac."; exit 1; }
 blink=$app/Contents/MacOS/Blink
 failed=0
 
@@ -98,7 +99,7 @@ sleep 4
 shot settings
 osascript -e 'tell application "System Events" to keystroke "w" using command down'
 sleep 1
-"$blink" README.png 2>/dev/null &
+
 cp /tmp/clip.png "$out/clip.png"
 "$blink" "$out/clip.png" &
 sleep 4

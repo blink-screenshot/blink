@@ -1,6 +1,6 @@
 [package]
 name = "blink"
-version = "1.8.2"
+version = "1.9.0"
 edition = "2021"
 description = "Lightweight screenshot tool for Windows, macOS and Linux with an annotation editor, real redaction, backgrounds and device mockups"
 license = "GPL-3.0-or-later"

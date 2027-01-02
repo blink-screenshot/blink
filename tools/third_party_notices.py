@@ -28,10 +28,6 @@ ASSETS = """\
   Source: https://github.com/jdecked/twemoji
 - **devices.css** (proportions of the device mockups, redrawn as vectors). Copyright (c) Yan Zhu,
   MIT license. Source: https://github.com/picturepan2/devices.css
-- **AppImage type2-runtime** (the start of `Blink-x86_64.AppImage`, which mounts and runs the
-  rest). Copyright (c) the AppImage team, MIT license; it includes musl (MIT), squashfuse
-  (BSD-2-Clause), libfuse (LGPL-2.1), zstd (BSD-3-Clause), zlib (Zlib) and mimalloc (MIT).
-  Source: https://github.com/AppImage/type2-runtime
 """
 
 
