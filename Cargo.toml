@@ -114,7 +114,7 @@ tray-icon = { version = "0.21", default-features = false }
 global-hotkey = "0.7"
 objc2 = "0.6"
 objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSDictionary", "NSString", "NSError", "NSValue", "NSGeometry", "NSRange", "NSAttributedString", "NSUserDefaults", "NSLocale", "NSURL"] }
-objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSApplication", "NSResponder", "NSRunningApplication", "NSWorkspace", "NSWindow", "NSView", "NSScreen", "NSCursor", "NSImage", "NSEvent", "NSGraphicsContext", "objc2-core-foundation", "objc2-core-graphics"] }
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSApplication", "NSResponder", "NSRunningApplication", "NSWorkspace", "NSWindow", "NSView", "NSScreen", "NSCursor", "NSImage", "NSEvent", "NSMenu", "NSMenuItem", "NSGraphicsContext", "objc2-core-foundation", "objc2-core-graphics"] }
 objc2-core-foundation = { version = "0.3", default-features = false, features = ["std", "CFArray", "CFDictionary", "CFNumber", "CFString", "CFBase", "CFData", "CFCGTypes", "CFBundle", "CFUUID", "objc2"] }
 objc2-core-graphics = { version = "0.3", default-features = false, features = ["std", "CGImage", "CGDataProvider", "CGColorSpace", "CGBitmapContext", "CGContext", "CGDirectDisplay", "CGDisplayConfiguration", "CGWindow", "CGEvent", "CGEventSource", "CGEventTypes", "CGError", "CGRemoteOperation", "CGGeometry", "objc2"] }
 objc2-vision = { version = "0.3", default-features = false, features = ["std", "VNRequest", "VNRequestHandler", "VNRecognizeTextRequest", "VNObservation", "VNTypes", "VNGeometry", "objc2-core-graphics", "objc2-core-foundation"] }

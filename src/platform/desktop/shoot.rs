@@ -48,6 +48,7 @@ pub fn run(kind: CaptureKind, from_menu: bool) -> Result<(), String> {
     }
     // The pointer where it is now. From a menu it would only show where that menu was.
     let pointer = (c.capture_pointer && !from_menu).then(|| sys::pointer()).flatten();
+    super::notice::put_away();
     let taken = take(kind, from_menu, &c);
     // The next one may start while this one is being saved.
     drop(lock);

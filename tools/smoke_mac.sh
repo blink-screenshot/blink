@@ -66,16 +66,21 @@ cat > /tmp/press.swift <<'EOF'
 import CoreGraphics
 import Foundation
 let args = CommandLine.arguments.dropFirst()
-var flags: CGEventFlags = []
-if args.contains("cmd") { flags.insert(.maskCommand) }
-if args.contains("shift") { flags.insert(.maskShift) }
 let source = CGEventSource(stateID: .hidSystemState)
-for down in [true, false] {
-    let e = CGEvent(keyboardEventSource: source, virtualKey: CGKeyCode(args.first!)!, keyDown: down)!
+var flags: CGEventFlags = []
+func send(_ key: CGKeyCode, _ down: Bool) {
+    let e = CGEvent(keyboardEventSource: source, virtualKey: key, keyDown: down)!
     e.flags = flags
     e.post(tap: .cghidEventTap)
-    usleep(60000)
+    usleep(40000)
 }
+// The modifiers go down and up like on a keyboard, or they stay "held".
+if args.contains("cmd") { flags.insert(.maskCommand); send(55, true) }
+if args.contains("shift") { flags.insert(.maskShift); send(56, true) }
+send(CGKeyCode(args.first!)!, true)
+send(CGKeyCode(args.first!)!, false)
+if args.contains("shift") { flags.remove(.maskShift); send(56, false) }
+if args.contains("cmd") { flags.remove(.maskCommand); send(55, false) }
 EOF
 swiftc -O -o /tmp/press /tmp/press.swift
 press() { /tmp/press "$@"; }
@@ -128,18 +133,21 @@ empty
 sleep 2.5
 shot overlay-scrolling
 cliclick m:330,300 w:200 c:330,300
-wait_for 40 "a scrolling capture, taller than the window ($window)" taller 900
+wait_for 40 "a scrolling capture, taller than the window ($window)" taller 1150
 echo "scrolled: $(size)"
+wait_for 30 "the scrolling capture is done" gone "--shoot"
 cp /tmp/clip.png "$out/scrolled.png"
 
 empty
 "$blink" --capture text
 sleep 2.5
-cliclick m:200,200 w:1500
+cliclick m:200,200
+sleep 8
 shot overlay-text
 cliclick c:200,200
 wait_for 15 "text from the screen" text_has "quick brown fox"
-echo "text: $(pbpaste | head -3)"
+echo "text: $(pbpaste)"
+[ "$(pbpaste | grep -c .)" = 1 ] || no "only the line that was clicked"
 
 "$blink" --popup capture &
 sleep 2.5
@@ -159,7 +167,7 @@ empty
 sleep 4
 shot editor
 press 8 cmd
-wait_for 10 "the editor copies with Cmd+C" taller 900
+wait_for 10 "the editor copies with Cmd+C" taller 1150
 press 13 cmd
 sleep 1
 shot after-editor

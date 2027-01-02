@@ -18,10 +18,10 @@ use crate::i18n::t;
 use crate::platform::Caps;
 use image::RgbaImage;
 use objc2::rc::Retained;
-use objc2::{msg_send, MainThreadMarker};
+use objc2::{msg_send, sel, MainThreadMarker};
 use objc2_app_kit::{
-    NSApplication, NSApplicationActivationOptions, NSCursor, NSRunningApplication, NSScreen, NSView, NSWindow,
-    NSWindowCollectionBehavior, NSWorkspace,
+    NSApplication, NSApplicationActivationOptions, NSApplicationActivationPolicy, NSCursor, NSMenu, NSMenuItem,
+    NSRunningApplication, NSScreen, NSView, NSWindow, NSWindowCollectionBehavior, NSWorkspace,
 };
 use objc2_core_foundation::{CFDictionary, CFNumber, CFString, CFType, CGPoint, CGRect, CGSize};
 use objc2_core_graphics as cg;
@@ -491,8 +491,27 @@ pub fn window_setup(options: &mut eframe::NativeOptions) {
     }));
 }
 
-/// The keys every Mac window has.
+/// The menu bar of a window: without a menu of its own it keeps showing that of another app.
+fn app_menu() {
+    let Some(mtm) = MainThreadMarker::new() else { return };
+    let app = NSApplication::sharedApplication(mtm);
+    if app.activationPolicy() != NSApplicationActivationPolicy::Regular {
+        return;
+    }
+    let (bar, menu, item) = (NSMenu::new(mtm), NSMenu::new(mtm), NSMenuItem::new(mtm));
+    for (title, action, key) in [(t("Hide"), sel!(hide:), "h"), (t("Close"), sel!(performClose:), "w")] {
+        let (title, key) = (NSString::from_str(title), NSString::from_str(key));
+        // SAFETY: both are actions of AppKit itself, which every app and window answers to.
+        unsafe { menu.addItemWithTitle_action_keyEquivalent(&title, Some(action), &key) };
+    }
+    item.setSubmenu(Some(&menu));
+    bar.addItem(&item);
+    app.setMainMenu(Some(&bar));
+}
+
+/// The keys every Mac window has. Small windows, like a pin, have no menu bar to get them from.
 pub fn window_keys(ctx: &eframe::egui::Context) {
+    app_menu();
     use eframe::egui::{Key, Modifiers, ViewportCommand};
     ctx.on_begin_pass(
         "mac keys",

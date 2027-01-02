@@ -243,7 +243,54 @@ fn copy(n: &Notice) -> Result<(), String> {
 const WIDTH: f32 = 340.0;
 const PICTURE: f32 = 150.0;
 
+/// How a capture or a newer card asks the card on the screen to go: a file it looks at, and one
+/// that is locked for as long as the card is there.
+struct Place {
+    _lock: std::fs::File,
+    asked: Option<Vec<u8>>,
+}
+
+fn go_file() -> PathBuf {
+    super::private_dir().join("card.go")
+}
+
+fn lock_file() -> Option<std::fs::File> {
+    std::fs::File::create(super::private_dir().join("card.lock")).ok()
+}
+
+/// Takes Blink's own card off the screen and waits until it is gone: in a screenshot it would be
+/// in the way, and in a scrolling capture it hides part of the page.
+pub fn put_away() {
+    let Some(lock) = lock_file() else { return };
+    if lock.try_lock().is_ok() {
+        return;
+    }
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
+    std::fs::write(go_file(), now.as_nanos().to_string()).ok();
+    for _ in 0..50 {
+        std::thread::sleep(Duration::from_millis(10));
+        if lock.try_lock().is_ok() {
+            // The screen is drawn without it.
+            return std::thread::sleep(Duration::from_millis(60));
+        }
+    }
+}
+
+impl Place {
+    fn take() -> Option<Self> {
+        put_away();
+        let lock = lock_file()?;
+        lock.try_lock().ok()?;
+        Some(Self { _lock: lock, asked: std::fs::read(go_file()).ok() })
+    }
+
+    fn must_go(&self) -> bool {
+        std::fs::read(go_file()).ok() != self.asked
+    }
+}
+
 struct Card {
+    place: Option<Place>,
     notice: Notice,
     picture: Option<egui::TextureHandle>,
     until: Instant,
@@ -259,6 +306,7 @@ fn card(n: &Notice) -> Result<Option<Act>, String> {
     let corner = sys::card_corner();
     let chosen = std::rc::Rc::new(std::cell::Cell::new(None));
     let out = chosen.clone();
+    let place = Place::take();
     let height = 120.0;
     let mut viewport = egui::ViewportBuilder::default()
         .with_title("Blink")
@@ -290,7 +338,7 @@ fn card(n: &Notice) -> Result<Option<Act>, String> {
             // Longer for something to read.
             let wait = if notice.warning { 12 } else { 7 };
             let until = Instant::now() + Duration::from_secs(wait);
-            Ok(Box::new(Card { notice, picture, until, copied: false, chosen: out, height, corner }))
+            Ok(Box::new(Card { place, notice, picture, until, copied: false, chosen: out, height, corner }))
         }),
     )
     .map_err(|e| e.to_string())?;
@@ -314,10 +362,10 @@ impl eframe::App for Card {
             self.until = self.until.max(Instant::now() + Duration::from_secs(3));
         }
         let left = self.until.saturating_duration_since(Instant::now());
-        if left.is_zero() {
+        if left.is_zero() || self.place.as_ref().is_some_and(Place::must_go) {
             return ctx.send_viewport_cmd(egui::ViewportCommand::Close);
         }
-        ctx.request_repaint_after(left.min(Duration::from_millis(500)));
+        ctx.request_repaint_after(left.min(Duration::from_millis(50)));
         let mut chosen = None;
         let frame = egui::Frame::NONE
             .fill(pal().panel_raised)

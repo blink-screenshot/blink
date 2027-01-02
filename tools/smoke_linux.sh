@@ -52,6 +52,20 @@ xdotool mousemove 200 200 key shift+Print
 size() { [ "$(xclip -selection clipboard -t image/png -o 2>/dev/null | identify -format '%wx%h' - 2>/dev/null)" = "$1" ]; }
 wait_for 20 "hotkey: the whole screen on the clipboard" size 1280x800
 
+# Once more while the notification about that one is open: it is not in the picture.
+picture() { xclip -selection clipboard -t image/png -o > "$out/$1.png"; }
+picture first
+sleep 2
+import -window root "$out/notice.png"
+xclip -selection clipboard -i /dev/null
+sleep 0.5
+xdotool key shift+Print
+wait_for 20 "a second time" size 1280x800
+picture second
+different=$(compare -metric AE "$out/first.png" "$out/second.png" null: 2>&1) || true
+[ "${different%% *}" = 0 ] || { echo "FAILED: the notification is in the picture ($different pixels)" >&2; exit 1; }
+echo "ok: without the notification"
+
 "$blink" --capture region
 sleep 3
 xdotool mousemove 300 300
