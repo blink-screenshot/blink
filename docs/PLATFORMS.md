@@ -36,6 +36,7 @@ Found something that does not work on your desktop? Please [open an issue](https
 
 - **Not notarized.** That takes a paid Apple Developer account. Without it macOS refuses the app the first time: *System Settings > Privacy & Security > Open Anyway*.
 - **Permissions.** *Screen & System Audio Recording* for every capture, *Accessibility* for a scrolling capture only. macOS ties them to the signature of the app. Without a certificate every version has a new signature, so macOS asks again after an update; Blink removes the old entry so the switch does not look on while it does nothing.
+- **A question once a month.** macOS 15 and newer ask about once a month whether Blink may still *bypass the system private window picker*. They ask that of every app that captures the screen by itself. Choose *Allow*.
 - **Move it to Applications first.** macOS runs an app that is still in Downloads from a hidden, temporary copy. Blink then cannot update itself or start at login, and says so.
 - **Hotkeys** sit next to those of macOS itself (Cmd + Shift + 3, 4, 5). A combination that macOS uses wins from Blink: switch it off in *System Settings > Keyboard > Keyboard Shortcuts*.
 

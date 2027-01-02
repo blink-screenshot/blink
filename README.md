@@ -95,7 +95,7 @@ For macOS 12 and newer, on Apple silicon and Intel.
 2. Start Blink. It is not notarized by Apple, so macOS refuses the first time. Open *System Settings > Privacy & Security*, scroll down and choose **Open Anyway** next to Blink. (On macOS 14 and older: right-click Blink in Applications and choose *Open*.)
 3. Press **Cmd + Shift + 2**. macOS asks whether Blink may record the screen: every screenshot app needs that permission. Switch Blink on under *Screen & System Audio Recording* and let macOS reopen it.
 
-A scrolling capture also needs the *Accessibility* permission, which Blink asks for the first time you make one. As long as Blink is not signed with an Apple certificate, macOS asks for these permissions again after every update.
+A scrolling capture also needs the *Accessibility* permission, which Blink asks for the first time you make one. As long as Blink is not signed with an Apple certificate, macOS asks for these permissions again after every update. macOS 15 and newer also ask about once a month whether Blink may still capture the screen: choose *Allow*.
 
 ### Linux
 
